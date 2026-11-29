@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.4 - 2026-11-29
+
+- **Адреса.** Уточнены координаты 217 адресов Пушкинского района в 221 записи о закреплении. Точки сверены с исходными зданиями HOITH и OpenStreetMap.
+- **Карта.** Пересчитаны затронутые школьные контуры. При выборе школы карта показывает обновлённую область и уточнённые точки домов.
+
+<details>
+<summary>English</summary>
+
+- **Addresses.** Improved the coordinates of 217 addresses in Pushkinsky District across 221 school assignment records. The points were checked against building data from HOITH and OpenStreetMap.
+- **Map.** Rebuilt the affected school area boundaries. Selecting a school shows its updated area and corrected house points on the map.
+
+</details>
+
 ## 1.0.3 - 2026-11-19
 
 **Безопасность.** Карта использует MapLibre GL JS 6.4.1 вместо 6.0.0. Эта версия исправляет уязвимость межсайтового скриптинга (XSS) при обработке HTML. [GHSA-jrc7-96c5-q579](https://github.com/advisories/GHSA-jrc7-96c5-q579)
