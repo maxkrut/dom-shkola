@@ -95,6 +95,31 @@ test("map selection opens immediately and ignores stale completion", async () =>
   assert.equal(context.window.revealCount, 2, "a stale response must not reopen the sidebar");
   context.window.pendingSelections.get("А::1001")();
   await newer;
-  assert.equal(context.window.revealCount, 3, "the current selection must reveal its completed result");
+  assert.equal(context.window.revealCount, 2, "completion updates the already open result without reopening the panel");
+});
+
+test("a compact sheet adjusts the map only for a newly covered selection", async () => {
+  run(`
+    const moves = [];
+    let pointY = 345;
+    window.matchMedia = query => ({matches: query === '(max-width: 760px)'});
+    document.querySelector = selector => ({getBoundingClientRect: () => selector === '.panel-scroll'
+      ? {top: 235, height: 205, left: 8, right: 312} : {bottom: 145, height: 137}});
+    state.map = {
+      getZoom: () => 14, getCenter: () => ({lng: 30, lat: 60}), isMoving: () => false,
+      project: () => ({x: 160, y: pointY}), getCanvas: () => ({getBoundingClientRect: () => ({left: 0, top: 0})}),
+      panBy: offset => moves.push(offset[1])
+    };
+  `);
+  await run('revealMapSelection(Promise.resolve(), [30, 60])');
+  assert.equal(run('moves.join()'), '134', 'covered point moves above the sheet with the zoom unchanged');
+  run('pointY = 195');
+  await run('revealMapSelection(Promise.resolve(), [30, 60])');
+  assert.equal(run('moves.length'), 1, 'a visible point needs no adjustment');
+  const stale = run(`pointY = 345; let finish;
+    revealMapSelection(new Promise(resolve => {finish = resolve;}), [30, 60]);`);
+  run('state.selectionRequestToken++; finish()');
+  await stale;
+  assert.equal(run('moves.length'), 1, 'a late request cannot move the map after another selection');
 });
 console.log("School capsule pool passed: 20 revisits allocate no extra buttons; reused IDs, labels, actions and ARIA remain correct; cache and teardown are bounded.");

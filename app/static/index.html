@@ -12,9 +12,9 @@
   <link rel="icon" type="image/png" sizes="16x16" href="./brand/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./brand/apple-touch-icon.png">
   <link rel="stylesheet" href="./vendor/maplibre/maplibre-gl.css">
-  <link rel="stylesheet" href="./styles.css?v=20261111-garden-expanded">
+  <link rel="stylesheet" href="./styles.css?v=20261129-map-selection">
 </head>
-<body class="atlas-viewer" data-unified-search="true" data-search-mode="address" data-mobile-view="result">
+<body class="atlas-viewer" data-unified-search="true" data-search-mode="address">
   <a class="skip-link" href="#selectionSummary">К результату поиска</a>
   <a class="skip-link skip-map" href="#map">К карте</a>
 
@@ -22,6 +22,7 @@
     <button id="sidebarToggle" class="sidebar-toggle" type="button" aria-expanded="true" aria-controls="sidebarContent" aria-label="Свернуть панель"><span aria-hidden="true">‹</span><span class="rail-label">Дом → школа</span></button>
     <div id="sidebarContent">
     <div class="atlas-scroll">
+    <div class="panel-search">
     <header class="panel-header">
       <div class="brand-lockup">
         <div class="brand-topline">
@@ -50,7 +51,7 @@
           <label class="sr-only" for="addressSearch">Адрес или школа</label>
           <div class="search-row">
             <svg class="atlas-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
-            <input id="addressSearch" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchSuggestions" placeholder="Адрес или номер школы" autocomplete="off" enterkeyhint="search" aria-describedby="addressSearchHelp" maxlength="200">
+            <input id="addressSearch" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchSuggestions" placeholder="Адрес или школа" autocomplete="off" enterkeyhint="search" aria-describedby="addressSearchHelp" maxlength="200">
             <datalist id="addressOptions"></datalist>
             <button type="submit" aria-label="Найти"><svg class="atlas-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>
           </div>
@@ -69,9 +70,11 @@
       <p id="districtFilterNotice" class="district-filter-notice" role="status" hidden></p>
       <div class="stats" id="stats" role="status" aria-live="polite">Загрузка данных…</div>
     </div>
+    </div>
 
     <div class="panel-scroll">
-      <section id="selectionSummary" aria-label="Результат поиска" tabindex="-1"><div id="selectionCard" class="detail-card compact-summary" aria-busy="true"></div></section>
+      <button id="selectionClose" class="selection-close" type="button" aria-label="Закрыть карточку" hidden>×</button>
+      <section id="selectionSummary" aria-label="Выбранный объект или результат поиска" tabindex="-1"><div id="selectionCard" class="detail-card compact-summary" aria-busy="true"></div></section>
     </div>
     </div>
     <footer class="panel-footer atlas-footer">
@@ -85,8 +88,6 @@
     </footer>
     </div>
   </aside>
-  <button id="mobileMapToggle" class="text-button mobile-map-toggle" type="button" aria-label="Показывать карту" aria-pressed="false">Карта</button>
-
   <main id="map" tabindex="-1" aria-label="Карта школ и закреплённых домов"></main>
   <button id="showMapTools" class="map-tools-button" type="button" popovertarget="mapTools">Легенда</button>
   <section id="mapTools" class="utility-popover map-tools-popover" popover aria-labelledby="mapToolsTitle">
@@ -96,7 +97,7 @@
           <span><i class="legend-dot selected-address-dot"></i>выбранный дом</span>
           <span><i class="legend-capsule active" aria-hidden="true">123</i>выбранная школа</span>
           <span><i class="legend-line section-line"></i>оттенок обозначает примерную область школы</span>
-          <span><i class="legend-line shared-section-line"></i>общая область: нажмите на счётчик школ, чтобы увидеть список</span>
+          <span><i class="legend-line shared-section-line"></i>общий участок нескольких школ</span>
           <span><i class="legend-line district-line"></i>граница района</span>
         </div>
         <section class="secondary-details map-legend-districts"><h3>Цвета районов</h3><p>Нажмите на район, чтобы приблизить карту.</p><div id="districtColorLegend" class="district-color-legend"></div></section>
@@ -128,6 +129,6 @@
     </div>
   </section>
   <dialog id="sourceDocumentDialog" class="source-dialog" aria-labelledby="sourceDocumentTitle"></dialog>
-  <script type="module" src="./app-entry.js?v=1.0.2"></script>
+  <script type="module" src="./app-entry.js?v=20261129-map-selection"></script>
 </body>
 </html>

@@ -436,7 +436,7 @@ export function installCompactShell() {
             const tr = document.createElement('tr'); tr.className = 'comparison-house';
             const name = document.createElement('th'); name.scope = 'row';
             const house = document.createElement('button'); house.type = 'button'; house.textContent = item.label;
-            house.addEventListener('click',()=>window.schoolCardActions?.openDirectoryAddress(item.key)); name.append(house); tr.append(name);
+            house.dataset.directoryAddress = item.key; name.append(house); tr.append(name);
             model.schools.forEach(school => { const td = document.createElement('td'); td.dataset.comparisonSchoolColumn = school.key;
               const assigned = item.members.has(school.key);
               td.classList.toggle('comparison-selected-column', school.key === window.schoolMapState?.comparisonSchoolKey);
@@ -468,11 +468,11 @@ export function installCompactShell() {
     info.dataset.addressDocument = item.key;
     return info;
   }
-  let directoryKey = '', directoryRows = null, directoryNode = null;
+  const directories = new Map();
   function streetDirectory(model, showSchools = false) {
     const identity = model.contentKey || model.key;
-    if (directoryKey === identity && (model.contentKey || directoryRows === model.rows) && directoryNode) return directoryNode;
-    directoryKey = identity; directoryRows = model.rows;
+    const previous = directories.get(showSchools);
+    if (previous && previous.identity === identity && (model.contentKey || previous.rows === model.rows)) return previous.node;
     const directory = document.createElement('section'); directory.className = 'street-directory';
     if (model.contentKey) directory.dataset.contentKey = model.contentKey;
     directory.setAttribute('aria-label', showSchools ? 'Адреса и закреплённые школы' : 'Улицы и закреплённые дома');
@@ -498,7 +498,8 @@ export function installCompactShell() {
       } else {
         count.textContent = `${total} ${houseCountForms[houseCountPlural.select(total)]}`;
       }
-      title.append(name, count);
+      title.append(name);
+      if (!showSchools || street.kind === 'garden' || total > 6 || model.streets.length > 8) title.append(count);
       title.setAttribute('aria-expanded', 'true');
       title.setAttribute('aria-controls', '');
       const rows = document.createElement('div'); rows.className = 'street-houses';
@@ -539,18 +540,19 @@ export function installCompactShell() {
           const address = item.title || item.row?.canonical_address || item.label;
           house.textContent = item.label; house.title = address;
           house.setAttribute('aria-label', `Открыть адрес: ${address}`);
-          const info = addressDetailsTrigger(item, address);
-          house.addEventListener('click', () => window.schoolCardActions?.openDirectoryAddress(item.key));
+          house.dataset.directoryAddress = item.key;
           line.append(house);
           if (showSchools) {
             const schools = document.createElement('span'); schools.className = 'street-house-schools';
             schools.textContent = namesFor(item.members);
             line.append(schools);
           }
-          line.append(info); rows.append(line);
+          if (!showSchools || !item.located) line.append(addressDetailsTrigger(item, address));
+          rows.append(line);
       };
     });
-    directoryNode = directory; return directory;
+    directories.set(showSchools, {identity, rows:model.rows, node:directory});
+    return directory;
   }
   let page = 0, lastKey = '', frame, renderedCard = null;
   const button = (label, action) => {
@@ -571,15 +573,6 @@ export function installCompactShell() {
   try { if (sessionStorage.getItem('dom-shkola:sidebar-collapsed') === 'true') setCollapsed(true); } catch { /* Storage optional. */ }
   const revealSelection = () => {
     if (panel.dataset.collapsed === 'true') setCollapsed(false);
-    if (document.body.dataset.mobileView === 'map') {
-      document.body.dataset.mobileView = 'result';
-      const mapToggle = document.getElementById('mobileMapToggle');
-      if (mapToggle) {
-        mapToggle.setAttribute('aria-pressed', 'false');
-        mapToggle.textContent = 'Карта';
-        mapToggle.setAttribute('aria-label', 'Показывать карту');
-      }
-    }
   };
   function closeSchoolHistory() {
     openSchoolHistory?.controller.abort();
@@ -630,11 +623,14 @@ export function installCompactShell() {
     document.body.dataset.sidebarDensity = height < 520 ? 'tiny' : height < 650 ? 'short' : 'normal';
     document.body.dataset.sidebarVeryShort = String(height < 360);
     const state = window.schoolMapState || {};
-    panel.dataset.comparison = String(Boolean(state.sharedAreaSelection && !state.selectedAddressId && !state.selectedGardenId));
-    // Keep one last matrix so returning preserves its loaded rows and scroll.
     const key = [state.selectedAddressId, state.selectedGardenId, state.selectedSchoolKey, state.sharedAreaSelection?.key, state.searchMode,
       state.addressSearchResults?.length, state.schoolSearchResults?.length].join('|');
-    if (key !== lastKey) { page = 0; lastKey = key; closeSchoolHistory(); }
+    if (key !== lastKey) {
+      page = 0; lastKey = key; closeSchoolHistory();
+      document.querySelector('.panel-scroll').scrollTop = 0;
+      document.querySelector('.atlas-scroll').scrollTop = 0;
+      document.getElementById('selectionSummary').scrollTop = 0;
+    }
     // app.js owns the one visible result. Enhance only newly rendered slots;
     // resizing must not replace inputs, focus, directory rows or evidence.
     if (renderedCard !== card.firstElementChild) {
@@ -645,8 +641,7 @@ export function installCompactShell() {
         const comparing = directorySlot.hasAttribute('data-shared-comparison');
         const model = comparing ? window.schoolCardActions?.comparison() : window.schoolCardActions?.directory();
         if (model) {
-          const showSchools = directorySlot.dataset.sharedComparison === 'list';
-          const node = comparing && !showSchools ? comparisonDirectory(model) : streetDirectory(model, showSchools);
+          const node = streetDirectory(model, comparing);
           if (node.parentElement !== directorySlot) directorySlot.append(node);
           const count = card.querySelector('[data-street-count]');
           const streets=model.streetCount ?? model.streets.length;
@@ -661,6 +656,12 @@ export function installCompactShell() {
         mountAddressDocuments(documentSlot, window.schoolCardActions?.addressDocuments());
       }
       syncSchoolHistory();
+    }
+    const comparisonSlot = card.querySelector('[data-scope-more][open] [data-scope-compare][open] [data-area-comparison]');
+    panel.dataset.comparison = String(Boolean(comparisonSlot));
+    if (comparisonSlot && !comparisonSlot.firstElementChild) {
+      const model = window.schoolCardActions?.comparison();
+      if (model) comparisonSlot.append(comparisonDirectory(model));
     }
     const selected = state.selectedAddressId || state.selectedGardenId || state.selectedSchoolKey;
     if (!selected) {
@@ -678,6 +679,7 @@ export function installCompactShell() {
     }
   }
   const update = () => { if (!frame) frame = requestAnimationFrame(render); };
+  card.addEventListener('toggle', update, true);
   new MutationObserver(() => {
     if (renderedCard !== card.firstElementChild) update();
   }).observe(card, {childList: true});

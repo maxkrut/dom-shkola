@@ -2270,11 +2270,9 @@ function renderSchools(rows, matchingSchoolKeys = null) {
   const features = [];
   let shownSchools = 0;
   const activeKeys = activeSchoolKeysForSelection(false);
-  const focused = hasMapSelection();
   for (const row of rows) {
     if (!schoolMatchesFilters(row, matchingSchoolKeys)) continue;
     shownSchools += 1;
-    if (focused && !activeKeys.has(schoolKey(row))) continue;
     for (const feature of schoolMapFeatures(row)) {
       features.push(cloneFeatureWithProps(feature, { selection_state: selectionStateForSchool(row, activeKeys) }));
     }
@@ -2288,7 +2286,7 @@ function renderSchools(rows, matchingSchoolKeys = null) {
 class SchoolCapsules {
   constructor(map) {
     this.map = map;
-    this.selectKey = key => selectSchoolFromMap(key);
+    this.selectKey = (key, point) => selectSchoolFromMap(key, point);
     this.features = [];
     this.active = new Set();
     this.buttons = new Map();
@@ -2324,9 +2322,8 @@ class SchoolCapsules {
     const width = this.root.clientWidth, height = this.root.clientHeight;
     if (!width || !height) return;
     const seen = new Set();
-    const focused = hasMapSelection();
     const zoom = this.map.getZoom();
-    const sparseBadges = zoom < 10.4 && !focused;
+    const sparseBadges = zoom < 10.4;
     const scale = Math.min(1, Math.max(0.36, 0.36 + (zoom - 9) * 0.107));
     if (this.scale !== scale) {
       this.root.style.setProperty("--capsule-scale", String(scale));
@@ -2334,7 +2331,7 @@ class SchoolCapsules {
     }
     for (const feature of this.features) {
       const key = feature.properties.school_key;
-      if (seen.has(key) || (focused && !this.active.has(key)) || (sparseBadges && !this.active.has(key))) continue;
+      if (seen.has(key) || (sparseBadges && !this.active.has(key))) continue;
       const point = this.map.project(feature.geometry.coordinates);
       if (point.x < 0 || point.x > width || point.y < 0 || point.y > height) continue;
       seen.add(key);
@@ -2349,7 +2346,7 @@ class SchoolCapsules {
           button.innerHTML = '<span class="school-capsule-face"></span>';
           button.addEventListener("click", event => {
             event.stopPropagation();
-            this.selectKey(event.currentTarget.dataset.schoolKey);
+            this.selectKey(event.currentTarget.dataset.schoolKey, event.currentTarget._mapPoint);
           });
         }
         button.dataset.schoolKey = key;
@@ -2357,6 +2354,7 @@ class SchoolCapsules {
         this.root.append(button);
       }
       const active = this.active.has(key);
+      button._mapPoint = feature.geometry.coordinates;
       button.classList.toggle("is-active", active);
       button.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -50%) scale(var(--capsule-scale, 1))`;
       if (button.dataset.district !== first.district) button.dataset.district = first.district;
@@ -2390,10 +2388,10 @@ class SharedAreaCounters extends SchoolCapsules {
     super(map);
     this.root.className = 'school-capsules shared-area-counters';
     this.root.setAttribute('aria-label', 'Общие территории школ');
-    this.selectKey = key => {
+    this.selectKey = (key, point) => {
       const feature = state.schoolAreaTiles?.byFID.get(key)
         || state.sharedSchoolSections.features.find(item => item.properties.shared_area_key === key);
-      if (feature) selectAreaFromMap(feature,this.features.find(item=>item.properties.school_key===key)?.geometry.coordinates);
+      if (feature) selectAreaFromMap(feature, point);
     };
     map.on('idle', () => this.refresh());
   }
@@ -2412,20 +2410,20 @@ class SharedAreaCounters extends SchoolCapsules {
     this.update(candidates.map(item => {
       const point = this.map.unproject([item.x, item.y]);
       const count = item.members.length;
+      const label = `${count} ${ruPlural(count, 'школа', 'школы', 'школ')}`;
       return { type: 'Feature', geometry: { type: 'Point', coordinates: [point.lng, point.lat] }, properties: {
         school_key: item.key, district: item.properties.district,
-        school_number: `∩${count}`,
-        canonical_school_name: `Пересечение расчётных областей ${count} ${ruPlural(count, 'школы', 'школ', 'школ')}: ${item.members.map(key => {
+        school_number: label,
+        canonical_school_name: `Участок, ${label}: ${item.members.map(key => {
           const school = state.schoolByKey.get(key);
           return school ? compactSchoolTitle(school) : key.split('::').slice(1).join('::');
-        }).join(', ')}. Закрепление каждого дома — в таблице`
+        }).join(', ')}`
       } };
     }), new Set(selectedSharedArea() ? [selectedSharedArea().key] : []));
   }
 
   render() {
-    // In school comparison mode the school badge is sufficient.
-    const hidden = Boolean(state.selectedSchoolKey || state.selectedAddressId || state.selectedGardenId || !controlChecked('toggleAreas'));
+    const hidden = !controlChecked('toggleAreas');
     this.root.hidden = hidden;
     if (!hidden) {
       this.active = new Set(selectedSharedArea() ? [selectedSharedArea().key] : []);
@@ -2651,10 +2649,8 @@ function renderSchoolSections() {
 function syncSchoolAreaFeatureStates(force = false) {
   if (state.schoolAreaTiles) {
     const scope = selectedSharedArea();
-    const hideTiles = Boolean(state.selectedGardenId);
-    state.schoolAreaTiles.select(hideTiles ? new Set() : activeSchoolKeysForSelection(), {
-      focusOnly: hasMapSelection(),
-      highlight: !(scope && VIEWER_BOOTSTRAP?.area_scope_index && supportsSharedComparison(scope))
+    state.schoolAreaTiles.select(state.selectedGardenId ? new Set() : activeSchoolKeysForSelection(), {
+      highlight: !scope?.geometry
     });
     state.schoolAreaTiles.selectComponent(scope?.geometry && controlChecked('toggleAreas')
       ? {type:'Feature',properties:{selected_component:true},geometry:scope.geometry} : null,
@@ -2750,9 +2746,7 @@ function renderGardenTerritories() {
   const localities = new Set(schools.flatMap(schoolLocalityTerritories));
   const active = feature => feature.properties.territory_id === state.selectedGardenId
     || localities.has(feature);
-  const focused = hasMapSelection();
-  const visible = state.gardenTerritories.filter(feature => (focused ? active(feature) : isLocalityTerritory(feature))
-    && (!district || feature.properties.district === district));
+  const visible = state.gardenTerritories.filter(feature => !district || feature.properties.district === district);
   const boundaries = visible.map(feature => cloneFeatureWithProps(feature, {selection_state: active(feature) ? "active" : "default"}));
   const points = visible.filter(feature => feature.properties.territory_id === state.selectedGardenId).map((feature) => ({
     type: "Feature",
@@ -4801,12 +4795,17 @@ function centerHouse(row) {
 }
 
 function sharedComparisonIdentity(context) {
-  return context ? [context.key,context.componentId || '',context.scopeMode || 'component', [...context.schoolKeys].sort().join('|')].join('|') : '';
+  if (!context) return '';
+  const part = context.kind === 'overlap' ? context.clickPoint?.join(',') || '' : context.componentId || '';
+  return [context.key, part, context.scopeMode || 'component', [...context.schoolKeys].sort().join('|')].join('|');
 }
 
 function supportsSharedComparison(context) {
-  return Boolean(context && (context.kind === 'exclusive' || (context.schoolKeys.length > 1
-    && new Set(context.schoolKeys.map(key => key.split('::')[0])).size === 1)));
+  if (!context) return false;
+  if (context.kind === 'overlap') return Boolean(context.areaHits.length && VIEWER_BOOTSTRAP?.area_scope_index);
+  if (VIEWER_BOOTSTRAP?.area_scope_index && context.district) return true;
+  return context.kind === 'exclusive' || (context.schoolKeys.length > 1
+    && new Set(context.schoolKeys.map(key => key.split('::')[0])).size === 1);
 }
 
 function sharedComparisonModel() {
@@ -4836,11 +4835,11 @@ function buildSharedComparisonModel(rows, schoolKeys, identity = schoolKeys.join
   const district = schoolKeys[0]?.split('::')[0];
   const schools = schoolKeys.map(key => ({key, number:key.split('::').slice(1).join('::'),
     title:state.schoolByKey.has(key) ? compactSchoolTitle(state.schoolByKey.get(key)) : key.split('::').slice(1).join('::')}));
-  const gardens = directoryGardensForSchool({district});
+  const gardens = new Map();
   for (const item of rows) {
-    if (item.is_current !== 'yes' || item.record_kind === 'scan_rule' || item.district !== district) continue;
+    if (item.is_current !== 'yes' || item.record_kind === 'scan_rule' || (!options.geographic && item.district !== district)) continue;
     const key = item.address_key || item.address_id;
-    const members = new Set(addressSchoolNumbers(item).map(number => districtSchoolKey(district, number)));
+    const members = new Set(addressSchoolKeys(item));
     if (!key || ![...members].some(member => wanted.has(member))) continue;
     if (addresses.has(key)) { members.forEach(member => addresses.get(key).members.add(member)); continue; }
     const row = Object.fromEntries(['address_id','address_key','district','canonical_address','parsed_street','parsed_house',
@@ -4849,18 +4848,19 @@ function buildSharedComparisonModel(rows, schoolKeys, identity = schoolKeys.join
     addresses.set(key, {...row, members});
   }
   for (const [key,row] of addresses) {
-    const garden = directoryGardenForAddress(row, gardens);
+    if (!gardens.has(row.district)) gardens.set(row.district, options.building ? [] : directoryGardensForSchool(row));
+    const garden = directoryGardenForAddress(row, gardens.get(row.district));
     if (garden) {
       const p = garden.properties, groupKey = 'garden::'+p.territory_id;
-      if (!groups.has(groupKey)) groups.set(groupKey, {key:groupKey, name:p.name+(options.outsideArea ? '' : options.geographic ? ' (в выбранной области)' : ' (все)'), kind:'garden',
-        territoryId:p.territory_id, members:new Set((p.school_numbers || []).map(number => districtSchoolKey(district,number))), items:[]});
+      if (!groups.has(groupKey)) groups.set(groupKey, {key:groupKey, name:p.name, kind:'garden', whole:true,
+        territoryId:p.territory_id, members:new Set((p.school_numbers || []).map(number => districtSchoolKey(row.district,number))), items:[]});
       const expected = [...groups.get(groupKey).members].sort().join('|');
       if ([...row.members].sort().join('|') !== expected) groups.get(groupKey).items.push({key, row, members:row.members,
         label:atlasCampusAddress(row.canonical_address), located:hasMapCoordinates(row)});
       continue;
     }
     const street = atlasStreetHeading(row.parsed_street || 'Другие адреса'), locality = comparisonLocality(row);
-    const groupKey = [locality.toLocaleLowerCase('ru'),street.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\./g,'')].join('|');
+    const groupKey = [row.district,locality.toLocaleLowerCase('ru'),street.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\./g,'')].join('|');
     if (!groups.has(groupKey)) groups.set(groupKey, {key:groupKey,name:street,locality,items:[]});
     const title = addressTitle(row), prefix = row.parsed_street+',';
     groups.get(groupKey).items.push({key,row,members:row.members,
@@ -4878,7 +4878,26 @@ function buildSharedComparisonModel(rows, schoolKeys, identity = schoolKeys.join
     addressById:new Map([...addresses.values()].map(row => [row.address_id,row]))};
 }
 
-async function loadSharedComparison(retry = false, {fitCoverage = false} = {}) {
+async function loadOverlapAddresses(context, signal) {
+  const datasets = new Map(await Promise.all([...new Set(context.areaHits.map(hit => hit.district))]
+    .map(async district => [district, await ensureAreaScopeData(district, { signal })])));
+  const contains = window.schoolAreaTileModule.componentContains;
+  const parts = context.areaHits.map(({ district, key }) => ({
+    data: datasets.get(district),
+    component: datasets.get(district)?.areas[key]?.components.find(part => contains(part, context.clickPoint))
+  }));
+  if (parts.some(part => !part.component)) return null;
+  const addresses = new Map();
+  for (const {data, component} of parts) for (const key of component.keys) {
+    const row = data.addresses[key];
+    if (!row || addresses.has(key) || !hasMapCoordinates(row)) continue;
+    const point = [Number(row.lon), Number(row.lat)];
+    if (parts.every(part => contains(part.component, point))) addresses.set(key, row);
+  }
+  return [...addresses.values()];
+}
+
+async function loadSharedComparison(retry = false) {
   const context = currentSharedAreaContext();
   if (!supportsSharedComparison(context)) return;
   const identity = sharedComparisonIdentity(context);
@@ -4890,35 +4909,48 @@ async function loadSharedComparison(retry = false, {fitCoverage = false} = {}) {
   renderSelectionCard();
   try {
     if (VIEWER_BOOTSTRAP?.area_scope_index) {
-      const district=context.district || context.schoolKeys[0].split('::')[0];
-      const data=await ensureAreaScopeData(district,{signal:controller.signal});
-      if (entry!==sharedComparisonCache || currentSharedAreaContext()!==context) return;
-      const area=data.areas[context.key];
-      if (!area) throw new Error('Участок отсутствует в индексе');
-      context.kind=area.kind || 'assignment_zone';
-      let component=area.components.find(part=>part.id===context.componentId);
-      if (!component) component=area.components.find(part=>window.schoolAreaTileModule.componentContains(part,context.clickPoint))
-        || (area.components.length===1 ? area.components[0] : null);
-      if (!component && context.scopeMode === 'component') {
+      let rows = null;
+      if (context.kind === 'overlap') {
+        rows = await loadOverlapAddresses(context, controller.signal);
+      } else {
+        const district = context.district || context.schoolKeys[0].split('::')[0];
+        const data = await ensureAreaScopeData(district, { signal: controller.signal });
+        if (entry !== sharedComparisonCache || currentSharedAreaContext() !== context) return;
+        const area = data.areas[context.key];
+        if (!area) throw new Error('Участок отсутствует в индексе');
+        context.kind = area.kind || 'assignment_zone';
+        const component = area.components.find(part => part.id === context.componentId)
+          || area.components.find(part => window.schoolAreaTileModule.componentContains(part, context.clickPoint))
+          || (area.components.length === 1 ? area.components[0] : null);
+        if (component || context.scopeMode !== 'component') {
+          context.componentId = component?.id || '';
+          const parts = context.scopeMode === 'all' ? area.components : component ? [component] : [];
+          const keys = context.scopeMode === 'unassigned' ? area.unassigned_keys : [...new Set(parts.flatMap(part => part.keys))];
+          context.geometry = context.scopeMode === 'unassigned' ? null : parts.length === 1 ? parts[0].geometry
+            : {type:'MultiPolygon', coordinates:parts.map(part => part.geometry.coordinates)};
+          context.componentCount = area.components.length;
+          context.unassignedCount = area.unassigned_keys.length;
+          rows = keys.map(key => data.addresses[key]);
+        }
+      }
+      if (entry !== sharedComparisonCache || currentSharedAreaContext() !== context) return;
+      if (!rows) {
         entry.status = 'outside';
         renderSelectionCard();
         return;
       }
-      context.componentId=component?.id || '';
-      const parts=context.scopeMode==='all' ? area.components : component ? [component] : [];
-      const keys=context.scopeMode==='unassigned' ? area.unassigned_keys : [...new Set(parts.flatMap(part=>part.keys))];
-      context.geometry=context.scopeMode==='unassigned' ? null : parts.length===1 ? parts[0].geometry
-        : {type:'MultiPolygon',coordinates:parts.map(part=>part.geometry.coordinates)};
-      context.componentCount=area.components.length;
-      context.unassignedCount=area.unassigned_keys.length;
-      entry.identity=sharedComparisonIdentity(context);
-      entry.model=buildSharedComparisonModel(keys.map(key=>data.addresses[key]),context.schoolKeys,entry.identity,{
-        geographic:true, outsideArea:context.scopeMode==='unassigned'
+      entry.identity = sharedComparisonIdentity(context);
+      entry.model = buildSharedComparisonModel(rows, context.schoolKeys, entry.identity, {
+        geographic: true, building: context.kind === 'building_surface'
       });
       prepareAddressRows([...entry.model.addresses.values()]);
-      entry.status='ready';
+      entry.status = 'ready';
+      if (context.kind === 'building_surface' && entry.model.addresses.size === 1) {
+        const row = entry.model.addresses.values().next().value;
+        void selectAddressById(row.address_id, false, {directoryRow: row});
+        return;
+      }
       renderSchoolSections(); renderSelectionHighlights(); renderSelectionCard();
-      if (fitCoverage) focusAreaSchoolCoverage(context);
       return;
     }
     if (VIEWER_API?.isStaticDelivery) throw new Error('Нет индекса адресов участка');
@@ -4952,35 +4984,46 @@ async function loadSharedComparison(retry = false, {fitCoverage = false} = {}) {
 
 function renderSharedComparisonCard(context) {
   const model = sharedComparisonModel();
-  const exclusive = context.kind === 'exclusive';
+  const building = context.kind === 'building_surface';
   const otherAddresses = context.scopeMode === 'unassigned';
-  const label=otherAddresses ? 'Другие адреса этих школ'
-    : exclusive ? 'Выбранный участок' : context.kind==='building_surface' ? 'Общий дом'
-    : context.scopeMode==='all' ? 'Все общие участки этих школ' : 'Пересечение расчётных областей';
-  const header = `<h2 id="selectionHeading" class="scope-title" tabindex="-1">${label}</h2>`;
-  const schoolNames=context.schoolKeys.map(key=>state.schoolByKey.has(key)?compactSchoolTitle(state.schoolByKey.get(key)):key.split('::')[1]).join(', ');
-  const title=`<p class="scope-schools">${escapeHtml(schoolNames)}</p>`;
-  if (otherAddresses) {
-    const previousMode = context.previousScopeMode === 'all' ? 'all' : 'component';
-    const back = previousMode === 'all' ? 'К общим участкам' : 'К выбранному участку';
-    const count = model ? `<p class="scope-count">${model.addresses.size} ${ruPlural(model.addresses.size,'адрес','адреса','адресов')}</p>` : '';
-    return `${header}${title}<p class="scope-caption">Здесь дома за пределами этой зоны на карте и дома без точной точки. У каждого адреса указаны его школы.</p>
-      ${count}<div class="scope-actions"><button type="button" data-scope-mode="${previousMode}">← ${back}</button></div>
-      ${model ? '<div data-street-directory data-shared-comparison="list"></div>' : sharedComparisonStatusHtml()}`;
-  }
-  if (!model) return header+title+sharedComparisonStatusHtml();
-  const controls=`<div class="scope-actions">${comparisonSchoolKey ? '<button type="button" data-comparison-column="">Все столбцы</button>' : ''}
-    ${exclusive || comparisonSchoolKey ? `<button type="button" data-full-school="${escapeAttr(exclusive ? context.schoolKeys[0] : comparisonSchoolKey)}">Вся территория школы →</button>` : ''}
-    ${!exclusive && context.componentCount>1 ? `<button type="button" data-scope-mode="${context.scopeMode==='all'?'component':'all'}">${context.scopeMode==='all'?'Выбранная часть':'Все общие участки ('+context.componentCount+')'}</button>` : ''}
-    ${context.unassignedCount ? `<button type="button" data-scope-mode="unassigned">Другие адреса этих школ (${context.unassignedCount})</button>` : ''}</div>`;
-  return `${header}${title}<p class="scope-caption">Это пересечение расчётных (не официальных) областей нескольких школ. Счётчик школ и строк в таблице описывает всю зону; галочка в строке дома показывает его фактическое закрепление.</p>
-    <p class="scope-count">${model.addresses.size} ${ruPlural(model.addresses.size,'адрес','адреса','адресов')} в зоне${model.schools.length>context.schoolKeys.length ? ' · В таблице также есть другие школы этих домов' : ''}</p>${controls}<div data-street-directory data-shared-comparison></div>`;
+  const allParts = context.scopeMode === 'all' && context.componentCount > 1;
+  const previousMode = context.previousScopeMode === 'all' ? 'all' : 'component';
+  const note = otherAddresses ? 'Дома за пределами выбранной зоны и адреса без точной точки.'
+    : 'Границы приблизительные. Закрепление проверяйте по адресу.';
+  const header = `<h2 id="selectionHeading" class="scope-title" tabindex="-1">${building ? 'Дом' : 'Выбранный участок'}</h2>
+    ${building ? '' : sharedAreaSchoolChoicesHtml(context)}
+    ${otherAddresses ? `<div class="scope-actions"><button type="button" data-scope-mode="${previousMode}">← ${previousMode === 'all' ? 'К общим участкам' : 'К участку'}</button></div>` : ''}`;
+  if (!model) return header + (!building ? `<p class="scope-caption">${note}</p>` : '') + sharedComparisonStatusHtml(context);
+  const count = `${model.addresses.size} ${ruPlural(model.addresses.size,'адрес','адреса','адресов')}`;
+  const listTitle = building ? `${count} в контуре` : otherAddresses ? `Другие адреса школ · ${count}`
+    : !VIEWER_BOOTSTRAP?.area_scope_index ? `Адреса школ · ${count}` : allParts ? `${count} на общих участках` : `${count} на участке`;
+  const compare = !building && !otherAddresses && model.schools.length > 1;
+  const switchParts = !building && !otherAddresses && context.kind === 'assignment_zone' && context.componentCount > 1;
+  const outside = !building && !otherAddresses && context.unassignedCount;
+  const more = compare || switchParts || outside ? `<details class="scope-more" data-scope-more${context.moreOpen ? ' open' : ''}>
+    <summary>Ещё</summary>
+    <div class="scope-actions">
+      ${switchParts ? `<button type="button" data-scope-mode="${allParts ? 'component' : 'all'}">${allParts ? 'Только выбранный участок' : 'Все общие участки'}</button>` : ''}
+      ${outside ? '<button type="button" data-scope-mode="unassigned">Другие адреса этих школ</button>' : ''}
+    </div>
+    ${compare ? `<details class="scope-more" data-scope-compare${context.compareOpen ? ' open' : ''}>
+      <summary>Сравнить школы</summary>
+      ${comparisonSchoolKey ? '<div class="scope-actions"><button type="button" data-comparison-column="">Сбросить выделение столбца</button></div>' : ''}
+      <div data-area-comparison></div>
+    </details>` : ''}
+  </details>` : '';
+  return `${header}<h3 class="scope-count">${listTitle}</h3>
+    ${building && model.addresses.size ? '<p class="scope-caption">Выберите адрес, чтобы открыть школы и документ.</p>' : ''}
+    ${model.addresses.size ? '<div data-street-directory data-shared-comparison="list"></div>'
+      : `<p class="scope-caption">${building ? 'В этом контуре нет проверенных адресных точек. Найдите дом по адресу.' : 'В списке участка нет адресов. Попробуйте поиск по адресу.'}</p>`}
+    ${building ? '' : `<p class="scope-caption">${note}</p>`}${more}`;
 }
 
-function sharedComparisonStatusHtml() {
-  const status = sharedComparisonCache?.status;
+function sharedComparisonStatusHtml(context) {
+  const status = sharedComparisonCache?.identity === sharedComparisonIdentity(context) ? sharedComparisonCache.status : '';
   const message = status === 'outside' ? 'Не удалось определить выбранную часть. Приблизьте карту и нажмите на участок ещё раз.'
     : status === 'error' ? 'Не удалось загрузить адреса. <button type="button" data-retry-shared-comparison>Повторить загрузку</button>'
+    : !supportsSharedComparison(context) ? 'Найдите дом по адресу, чтобы проверить закрепление.'
     : 'Загружаем адреса…';
   return `<div class="shared-comparison-status" role="status">${message}</div>`;
 }
@@ -5234,11 +5277,7 @@ function renderGardenCard(feature) {
   const props = feature.properties;
   const locality = isLocalityTerritory(feature);
   const sourceOnly = props.status === 'source_only_unlocated';
-  const schoolButtons = props.school_numbers.map(number => {
-    const key = districtSchoolKey(props.district, number);
-    const school = state.schoolByKey.get(key);
-    return `<button type="button" data-school-key="${escapeAttr(key)}"><strong>${escapeHtml(compactSchoolTitle(school || {school_number:number}))}</strong><b aria-hidden="true">→</b></button>`;
-  }).join("");
+  const schoolKeys = props.school_numbers.map(number => districtSchoolKey(props.district, number));
   const fragments = new Set(props.source_fragment_ids || []);
   const sourceRows = territorySourceDetails.get(props.territory_id) || props.school_numbers.flatMap(number => {
     const school = state.schoolByKey.get(districtSchoolKey(props.district, number));
@@ -5262,11 +5301,9 @@ function renderGardenCard(feature) {
   }).join('')}</section>`
     : locality ? '' : areaScopeErrors.has(props.district) ? `<p class="scope-caption" role="status">Исключения СНТ не удалось проверить. <button type="button" data-retry-area-index="${escapeAttr(props.district)}">Повторить</button></p>`
       : '<p class="scope-caption">Исключения СНТ проверяются…</p>';
-  return `<div class="result-eyebrow">${locality ? "Территория населённого пункта" : "Территория СНТ"}</div>
-    <p class="card-kicker">${escapeHtml(props.district ? `${props.district} район` : "Район не указан")}</p>
-    <h2 id="selectionHeading" class="card-title prominent" tabindex="-1">${escapeHtml(gardenSearchLabel(feature))}</h2>
-    <p class="card-subtitle">По правилу официального документа эта территория относится к следующим школам:</p>
-    <div class="candidate-list">${schoolButtons}</div>${exceptionHtml}
+  return `<h2 id="selectionHeading" class="scope-title" tabindex="-1">${escapeHtml(gardenSearchLabel(feature))}</h2>
+    ${sharedAreaSchoolChoicesHtml({schoolKeys})}
+    <p class="scope-caption">Школы по правилу из официального документа.</p>${exceptionHtml}
     ${sourceOnly ? '<p class="scope-caption" role="status">Точное положение и граница территории не определены.</p>' : accuracyAnnotationHtml(`<p class="card-subtitle">${escapeHtml(props.boundary_note)}. Точка обозначает территорию целиком, а не отдельный дом.</p>`)}
     ${documents || (originalLink ? `<p class="card-subtitle">${originalLink}</p>` : "")}`;
 }
@@ -5278,16 +5315,8 @@ function renderSchoolSearchState() {
   if (!state.schoolSearchResults.length) {
     return `<div class="search-empty"><strong>Школа не найдена</strong><span>Поиск идёт по всему городу. Попробуйте номер без знака №, часть названия или адрес здания.</span></div>`;
   }
-  const sharedArea = selectedSharedArea();
-  if (sharedArea) {
-    const count = sharedArea.schoolKeys.length;
-    return `<div class="result-eyebrow">Общая территория</div>
-      <h2 id="selectionHeading" class="card-title" tabindex="-1">${count} ${ruPlural(count, 'школа', 'школы', 'школ')}</h2>
-      ${sharedAreaSchoolChoicesHtml(sharedArea)}
-      <p class="shared-area-hint">Выберите школу, чтобы увидеть все её участки. Точную привязку дома проверяйте по адресу.</p>`;
-  }
   return `
-    <div class="result-eyebrow">${selectedSharedArea() ? "Школы общей территории" : state.schoolSearchResults.length === 1 ? "Точное или близкое совпадение" : "Результаты поиска"}</div>
+    <div class="result-eyebrow">${state.schoolSearchResults.length === 1 ? "Точное или близкое совпадение" : "Результаты поиска"}</div>
     <h2 id="selectionHeading" class="card-title" tabindex="-1">${state.schoolSearchResults.length === 1 ? "Найдена школа" : "Выберите школу"}</h2>
     <div class="candidate-list">
       ${state.schoolSearchResults.map((row) => {
@@ -5322,20 +5351,21 @@ function renderSelectionCard() {
   const previousScroll = existingDirectory?.scrollTop || 0;
   const comparison = currentSharedAreaContext();
   if (!supportsSharedComparison(comparison) && sharedComparisonCache) { sharedComparisonCache.controller.abort(); sharedComparisonCache = null; }
-  if (supportsSharedComparison(comparison)) {
+  if (comparison) {
     card.innerHTML = renderSharedComparisonCard(comparison);
     const slot = card.querySelector?.('[data-shared-comparison]');
     if (slot && existingDirectory?.dataset.contentKey === sharedComparisonModel()?.contentKey) { slot.append(existingDirectory); existingDirectory.scrollTop = previousScroll; }
-    card.setAttribute('aria-busy',String(sharedComparisonCache?.status === 'loading'));
+    card.setAttribute('aria-busy', String(supportsSharedComparison(comparison) && (!sharedComparisonCache || sharedComparisonCache.status === 'loading')));
     return;
   }
+  const areaBack = returnAreaContext ? '<button type="button" class="scope-return" data-return-area>← К участку</button>' : '';
   const addressNotice = currentAddressDetailNotice();
   if (addressNotice) {
     const loading = addressNotice.status === 'loading';
     const message = loading ? 'Загружаем закреплённые школы и документ…'
       : addressNotice.status === 'missing' ? 'Адрес не найден в актуальном районном пакете.'
       : 'Не удалось загрузить данные адреса. Проверьте соединение и повторите попытку.';
-    card.innerHTML = `<div class="selection-notice search-empty"><h2 id="selectionHeading" tabindex="-1">${escapeHtml(addressTitle(addressNotice.row))}</h2><span>${message}</span>${addressNotice.status === 'error' ? '<button type="button" class="compact-detail-link" data-retry-address>Повторить загрузку</button>' : ''}</div>`;
+    card.innerHTML = `${areaBack}<div class="selection-notice search-empty"><h2 id="selectionHeading" tabindex="-1">${escapeHtml(addressTitle(addressNotice.row))}</h2><span>${message}</span>${addressNotice.status === 'error' ? '<button type="button" class="compact-detail-link" data-retry-address>Повторить загрузку</button>' : ''}</div>`;
     card.setAttribute('aria-busy', String(loading));
     return;
   }
@@ -5343,7 +5373,7 @@ function renderSelectionCard() {
   if (notice) {
     const loading = notice.status === 'loading';
     const school = state.schoolByKey.get(notice.key);
-    card.innerHTML = `<div class="selection-notice search-empty"><h2 id="selectionHeading" tabindex="-1">${escapeHtml(compactSchoolTitle(school))}</h2><span>${loading ? 'Загружаем закреплённые дома и документы…' : 'Не удалось загрузить данные школы. Проверьте соединение и повторите попытку.'}</span>${loading ? '' : `<button type="button" class="compact-detail-link" data-retry-school-key="${escapeAttr(notice.key)}">Повторить загрузку</button>`}</div>`;
+    card.innerHTML = `${areaBack}<div class="selection-notice search-empty"><h2 id="selectionHeading" tabindex="-1">${escapeHtml(compactSchoolTitle(school))}</h2><span>${loading ? 'Загружаем закреплённые дома и документы…' : 'Не удалось загрузить данные школы. Проверьте соединение и повторите попытку.'}</span>${loading ? '' : `<button type="button" class="compact-detail-link" data-retry-school-key="${escapeAttr(notice.key)}">Повторить загрузку</button>`}</div>`;
     card.setAttribute('aria-busy', String(loading));
     return;
   }
@@ -5359,8 +5389,7 @@ function renderSelectionCard() {
   } else {
     card.innerHTML = state.searchMode === "school" ? renderSchoolSearchState() : renderAddressSearchState();
   }
-  if (returnAreaContext && (address || school || garden)) card.insertAdjacentHTML?.('afterbegin',
-    '<button type="button" class="scope-return" data-return-area>← Вернуться к выбранному участку</button>');
+  if (areaBack && (address || school || garden)) card.insertAdjacentHTML?.('afterbegin', areaBack);
   else if (address && returnGardenContext) card.insertAdjacentHTML?.('afterbegin',
     '<button type="button" class="scope-return" data-return-garden>← К адресам СНТ</button>');
   else if (address && returnSchoolContext) card.insertAdjacentHTML?.('afterbegin',
@@ -5389,6 +5418,8 @@ function selectionCardFocusSnapshot() {
     "data-school-list-action",
     "data-focus-address-id",
     "data-address-id",
+    "data-directory-address",
+    "data-address-document",
     "data-school-key",
     "data-shared-area-key",
     "data-return-address-id",
@@ -5403,14 +5434,61 @@ function selectionCardFocusSnapshot() {
 function restoreSelectionCardFocus(snapshot) {
   if (!snapshot) return;
   if (snapshot.id) {
-    document.getElementById(snapshot.id)?.focus();
+    document.getElementById(snapshot.id)?.focus({preventScroll: true});
     return;
   }
   const [first] = snapshot.attributes || [];
   if (!first) return;
   const match = [...document.querySelectorAll(`#selectionCard [${first[0]}]`)]
     .find((item) => snapshot.attributes.every(([name, value]) => item.getAttribute(name) === value));
-  match?.focus();
+  match?.focus({preventScroll: true});
+}
+
+function rememberAreaReturn() {
+  const context = currentSharedAreaContext();
+  if (!context && !state.selectedGardenId) return false;
+  const selectors = ['.atlas-scroll', '.panel-scroll', '#selectionSummary',
+    '[data-shared-comparison] .street-directory', '[data-area-comparison] .street-directory'];
+  returnAreaContext = {
+    context: context && {...context}, territoryId: state.selectedGardenId, parent: returnAreaContext,
+    column: comparisonSchoolKey, focus: selectionCardFocusSnapshot(),
+    cache: sharedComparisonCache?.status === 'ready' ? sharedComparisonCache : null,
+    scroll: selectors.map(selector => [selector, document.querySelector(selector)?.scrollTop || 0])
+  };
+  return true;
+}
+
+async function focusAreaDetail(selection) {
+  const token = state.selectionRequestToken;
+  await selection;
+  if (token === state.selectionRequestToken) document.getElementById('selectionHeading')?.focus({preventScroll: true});
+}
+
+async function returnToArea() {
+  const saved = returnAreaContext;
+  returnAreaContext = saved.parent;
+  let selection;
+  if (saved.territoryId) {
+    selection = selectGardenById(saved.territoryId, false);
+  } else {
+    const context = saved.context;
+    sharedComparisonCache = saved.cache;
+    comparisonSchoolKey = saved.column;
+    state.comparisonSchoolKey = comparisonSchoolKey;
+    showSubmittedSearchState('school', context.schoolKeys.map(key => state.schoolByKey.get(key)).filter(Boolean), context);
+    selection = loadSharedComparison();
+  }
+  const token = state.selectionRequestToken;
+  await selection;
+  window.requestAnimationFrame(() => {
+    if (token !== state.selectionRequestToken) return;
+    window.schoolCompactShell?.flush();
+    for (const [selector, top] of saved.scroll) {
+      const node = document.querySelector(selector);
+      if (node) node.scrollTop = top;
+    }
+    restoreSelectionCardFocus(saved.focus);
+  });
 }
 
 function renderSelectionCardPreservingFocus() {
@@ -5449,13 +5527,18 @@ function fitFeatures(features, options = {}) {
   const panelRect = panel?.getBoundingClientRect();
   const mobileLayout = window.matchMedia?.("(max-width: 760px)").matches;
   const panelCollapsed = panel?.dataset?.collapsed === 'true';
-  const mobilePanelAtTop = (panelRect?.top || 0) < window.innerHeight - (panelRect?.bottom || 0);
+  const search = document.querySelector('.panel-search')?.getBoundingClientRect();
+  const sheet = document.querySelector('.panel-scroll')?.getBoundingClientRect();
+  const footer = document.querySelector('.panel-footer')?.getBoundingClientRect();
+  const height = window.innerHeight;
+  const top = Math.min((search?.bottom || 0) + 12, height * 0.45);
+  const bottom = height - (sheet?.height ? sheet.top : footer?.top || height - 26);
   const padding = mobileLayout
     ? panelCollapsed ? {top:34,right:24,bottom:42,left:Math.min((panelRect?.right || 36)+16,window.innerWidth*0.25)}
       : {
-          top: mobilePanelAtTop ? Math.min((panelRect?.bottom || 0)+16,window.innerHeight-122) : 34,
+          top,
           right:24,
-          bottom: mobilePanelAtTop ? 42 : Math.min(window.innerHeight-(panelRect?.top || 0)+16,window.innerHeight-122),
+          bottom: Math.max(24, Math.min(bottom + 12, height - top - 90)),
           left:24
         }
     : {
@@ -5483,13 +5566,6 @@ function focusDistrict(district, duration = 450) {
   if (features.length) fitFeatures(features, { maxZoom: 12, duration });
 }
 
-function focusAreaSchoolCoverage(context) {
-  if (!context || !state.map?.fitBounds) return;
-  const features = [...selectedSectionFeatures(), ...selectedSchoolsForArea().flatMap(schoolLocalityTerritories)];
-  if (context.geometry) features.push({geometry: context.geometry});
-  if (features.length) fitFeatures(features, { duration: 350, maxZoom: 13.5 });
-}
-
 function focusAddress(row) {
   const features = [];
   if (hasMapCoordinates(row)) features.push(addressFeature(row));
@@ -5501,31 +5577,6 @@ function focusAddress(row) {
   if (features.length) fitFeatures(features, { maxZoom: 16 });
 }
 
-function refitVisibleSelection() {
-  if (!state.map) return;
-  state.map.resize();
-  window.requestAnimationFrame(() => {
-    const shared = selectedSharedArea();
-    if (shared) {
-      focusAreaSchoolCoverage(shared);
-      return;
-    }
-    const address = selectedAddressRow();
-    if (address) {
-      focusAddress(address);
-      return;
-    }
-    const garden = state.gardenById.get(state.selectedGardenId);
-    if (garden) {
-      if (garden.properties.status === 'source_only_unlocated') focusDistrict(garden.properties.district, 300);
-      else if (garden.geometry) fitFeatures([garden], { maxZoom: 16, duration: 300 });
-      return;
-    }
-    const school = selectedSchoolRow();
-    if (school) focusSchool(school);
-  });
-}
-
 function focusSchool(row) {
   const features = [...selectedSectionFeatures(), ...schoolLocalityTerritories(row)];
   const schoolPoints = schoolMapFeatures(row);
@@ -5534,7 +5585,7 @@ function focusSchool(row) {
   } else if (schoolPoints.length > 1) {
     fitFeatures(schoolPoints, { maxZoom: 14.6 });
   } else if (schoolPoints.length) {
-    state.map.flyTo({ center: schoolPoints[0].geometry.coordinates, zoom: Math.max(state.map.getZoom(), 14), duration: motionDuration(450) });
+    fitFeatures(schoolPoints, {maxZoom: Math.max(state.map.getZoom(), 14), duration: 450});
   }
 }
 
@@ -5663,7 +5714,6 @@ async function selectAddressById(addressId, focus = true, {directoryRow, openDoc
   if (!row) return;
   const gardenReturn = directoryRow ? state.selectedGardenId
     || (currentAddressDetailNotice()?.status === 'error' ? returnGardenContext : '') : '';
-  if (currentSharedAreaContext()) returnAreaContext={...currentSharedAreaContext(),column:comparisonSchoolKey};
   resetDistrictForSearchResult(row.district);
   const selectionToken = ++state.selectionRequestToken;
   const signal = beginDetailRequest();
@@ -5719,6 +5769,7 @@ async function selectAddressById(addressId, focus = true, {directoryRow, openDoc
   }
   state.addressDetailNotice = null;
   const currentAssignments = currentAddressAssignments(row);
+  state.sharedAreaSelection = null;
   state.searchMode = "address";
   state.searchSubmitted = true;
   state.addressSearchResults = [];
@@ -5747,16 +5798,10 @@ async function selectAddressById(addressId, focus = true, {directoryRow, openDoc
   announce(`${addressTitle(row)}: ${currentAssignments.length} ${ruPlural(currentAssignments.length, "школа", "школы", "школ")}`);
 }
 
-async function selectSchoolFromMap(key, focus = false) {
+function selectSchoolFromMap(key, point) {
   if (!state.schoolByKey.has(key)) return;
-  const selection = selectSchoolByKey(key, focus);
-  window.schoolCompactShell?.revealSelection();
-  const token = state.selectionRequestToken;
-  try {
-    await selection;
-  } finally {
-    if (token === state.selectionRequestToken) window.schoolCompactShell?.revealSelection();
-  }
+  resetMapSelectionNavigation();
+  return revealMapSelection(selectSchoolByKey(key, false), point);
 }
 
 async function selectSchoolByKey(key, focus = true, origin = null) {
@@ -5789,9 +5834,9 @@ async function selectSchoolByKey(key, focus = true, origin = null) {
   state.hoverSchoolKey = "";
   state.hoverSharedSchoolKeys = new Set();
   applySearchModeUI();
-  if (focus || unifiedSearchEnabled()) {
+  if (focus) {
     document.getElementById("schoolSearch").value = compactSchoolTitle(row);
-    if (unifiedSearchEnabled()) document.getElementById('addressSearch').value = focus ? compactSchoolTitle(row) : '';
+    if (unifiedSearchEnabled()) document.getElementById('addressSearch').value = compactSchoolTitle(row);
   }
   if (needsDetails) {
     render();
@@ -5837,10 +5882,9 @@ async function selectSchoolByKey(key, focus = true, origin = null) {
 
 function clearMapSelection() {
   const busy = document.getElementById("selectionCard")?.getAttribute("aria-busy") === "true";
-  if (!state.selectedSchoolKey && !state.selectedAddressId && !state.selectedGardenId && !selectedSharedArea() && !currentAddressDetailNotice() && !busy) return;
+  if (!hasMapSelection() && !state.searchSubmitted && !currentAddressDetailNotice() && !busy) return;
   cancelDetailRequest();
-  returnAreaContext=null; returnSchoolContext=''; comparisonSchoolKey=''; state.comparisonSchoolKey='';
-  cancelPendingSuggestions();
+  resetMapSelectionNavigation();
   state.selectionRequestToken += 1;
   state.searchMode = "address";
   state.searchSubmitted = false;
@@ -5857,11 +5901,6 @@ function clearMapSelection() {
   state.schoolHouseQuery = "";
   state.schoolStreetFilter = "";
   state.activeDetailTab = "summary";
-  state.hoverAddressId = "";
-  state.hoverSchoolKey = "";
-  state.hoverSharedSchoolKeys = new Set();
-  document.getElementById("addressSearch").value = "";
-  document.getElementById("schoolSearch").value = "";
   applySearchModeUI();
   refreshFilterOptions();
   render();
@@ -5902,13 +5941,6 @@ function clearFilters() {
   document.getElementById("districtFilter").value = "";
   document.getElementById("addressSearch").value = "";
   document.getElementById("schoolSearch").value = "";
-  document.body.dataset.mobileView = "result";
-  document.getElementById("mobileMapToggle")?.setAttribute("aria-pressed", "false");
-  const mobileMapToggle = document.getElementById("mobileMapToggle");
-  if (mobileMapToggle) {
-    mobileMapToggle.textContent = "Карта";
-    mobileMapToggle.setAttribute("aria-label", "Показывать карту");
-  }
   applySearchModeUI();
   refreshFilterOptions();
   render();
@@ -5953,12 +5985,10 @@ function selectedSharedArea() {
 }
 
 function sharedAreaSchoolChoicesHtml(area) {
-  return `<div class="shared-school-choices" aria-label="Школы общей территории">${area.schoolKeys.map(key => {
+  return `<div class="scope-schools" role="group" aria-label="Школы участка">${area.schoolKeys.map(key => {
     const school = state.schoolByKey.get(key);
     const title = school ? compactSchoolTitle(school) : key.split('::').slice(1).join('::');
-    const number = school?.school_number;
-    const label = /^\d+$/.test(String(number || '')) ? `№${number}` : title;
-    return `<button type="button" data-school-key="${escapeAttr(key)}" aria-pressed="${key === state.selectedSchoolKey}" aria-label="${escapeAttr(title)}" title="${escapeAttr(title)}"${school ? '' : ' disabled'}>${escapeHtml(label)}${school ? '' : ' (сведения недоступны)'}</button>`;
+    return `<button type="button" data-school-key="${escapeAttr(key)}"${school ? '' : ' disabled'}>${escapeHtml(title)}${school ? '' : ' (сведения недоступны)'}</button>`;
   }).join('')}</div>`;
 }
 
@@ -5966,28 +5996,56 @@ function selectAreaFromMap(feature, clickPoint = null) {
   const props = mapFeatureProperties(feature);
   const exclusive = !props.shared_area_key;
   const schoolKeys = exclusive ? [props.school_key] : sharedSectionMemberKeys(feature);
-  const schools = schoolKeys.map(key => state.schoolByKey.get(key)).filter(Boolean);
+  return selectMapArea({schoolKeys, key:props.shared_area_key || props.school_key, district:props.district,
+    kind:exclusive ? 'exclusive' : props.shared_kind, clickPoint, scopeMode:clickPoint ? 'component' : 'all'});
+}
+
+function selectMapArea(context) {
+  const schools = context.schoolKeys.map(key => state.schoolByKey.get(key)).filter(Boolean);
   if (!schools.length) return false;
+  resetMapSelectionNavigation();
+  showSubmittedSearchState('school', schools, context);
+  void revealMapSelection(loadSharedComparison(), context.clickPoint);
+  announce(`${context.kind === 'building_surface' ? 'Выбран дом' : 'Выбран участок'}. ${schools.map(compactSchoolTitle).join(', ')}.`);
+  return true;
+}
+
+async function revealMapSelection(selection, point) {
+  window.schoolCompactShell?.revealSelection();
+  if (!point || !window.matchMedia?.('(max-width: 760px)')?.matches) return selection;
+  const map = state.map;
+  const token = state.selectionRequestToken;
+  const zoom = map.getZoom();
+  const center = map.getCenter();
+  await selection;
+  const current = map.getCenter();
+  if (token !== state.selectionRequestToken || map.isMoving() || map.getZoom() !== zoom
+      || center.lng !== current.lng || center.lat !== current.lat) return;
+
+  window.schoolCompactShell?.flush?.();
+  const sheet = document.querySelector('.panel-scroll')?.getBoundingClientRect();
+  const search = document.querySelector('.panel-search')?.getBoundingClientRect();
+  if (!sheet?.height || !search?.height) return;
+  const space = sheet.top - search.bottom;
+  if (space < 32) return;
+  const target = map.project(point);
+  const canvas = map.getCanvas().getBoundingClientRect();
+  const x = canvas.left + target.x;
+  if (x < sheet.left || x > sheet.right) return;
+  const offset = canvas.top + target.y - (sheet.top - Math.min(24, space / 3));
+  if (offset > 0) map.panBy([0, offset], {duration: motionDuration(220)});
+}
+
+function resetMapSelectionNavigation() {
   cancelPendingSuggestions();
+  returnAreaContext = null;
+  returnSchoolContext = '';
+  returnGardenContext = '';
+  comparisonSchoolKey = '';
+  state.comparisonSchoolKey = '';
   state.hoverSchoolKey = '';
   state.hoverAddressId = '';
   state.hoverSharedSchoolKeys = new Set();
-  document.getElementById('addressSearch').value = '';
-  document.getElementById('schoolSearch').value = '';
-  comparisonSchoolKey=''; state.comparisonSchoolKey='';
-  returnAreaContext=null;
-  if (exclusive) {
-    void selectSchoolFromMap(props.school_key, true);
-    return true;
-  }
-  showSubmittedSearchState('school', schools, { schoolKeys, key:props.shared_area_key || props.school_key, district:props.district,
-    kind:exclusive ? 'exclusive' : props.shared_kind, clickPoint, scopeMode:clickPoint ? 'component' : 'all' });
-  const context = currentSharedAreaContext();
-  void loadSharedComparison(false, {fitCoverage: true});
-  if (!(supportsSharedComparison(context) && VIEWER_BOOTSTRAP?.area_scope_index)) focusAreaSchoolCoverage(context);
-  window.schoolCompactShell?.revealSelection();
-  announce(`${exclusive ? 'Выбранный участок' : 'Общая территория'}: ${schools.map(compactSchoolTitle).join(', ')}.`);
-  return true;
 }
 
 function showSubmittedSearchState(mode, rows, sharedArea = null) {
@@ -6013,7 +6071,7 @@ function showSubmittedSearchState(mode, rows, sharedArea = null) {
   renderSelectionHighlights();
   renderSelectionCard();
   updateStats(0, 0);
-  window.requestAnimationFrame(() => document.getElementById("selectionHeading")?.focus());
+  window.requestAnimationFrame(() => document.getElementById("selectionHeading")?.focus({preventScroll: true}));
 }
 
 async function selectGardenById(territoryId, focus = true) {
@@ -6022,6 +6080,7 @@ async function selectGardenById(territoryId, focus = true) {
   resetDistrictForSearchResult(feature.properties.district);
   const selectionToken = ++state.selectionRequestToken;
   const signal = beginDetailRequest();
+  state.sharedAreaSelection = null;
   state.searchMode = "address";
   state.searchSubmitted = true;
   state.addressSearchResults = [];
@@ -6035,9 +6094,9 @@ async function selectGardenById(territoryId, focus = true) {
   if (focus) document.getElementById("addressSearch").value = gardenSearchLabel(feature);
   refreshFilterOptions();
   render();
-  if (feature.properties.status === 'source_only_unlocated') {
+  if (focus && feature.properties.status === 'source_only_unlocated') {
     focusDistrict(feature.properties.district, 420);
-  } else if (feature.geometry) {
+  } else if (focus && feature.geometry) {
     fitFeatures([feature], { maxZoom: 16, duration: 420 });
   }
   if (focus) window.requestAnimationFrame(() => document.getElementById("selectionHeading")?.focus());
@@ -6234,16 +6293,26 @@ function wireControls() {
     focusSchoolAddress: focusSchoolAddressById };
   window.schoolCardActions.schoolHistory = loadSidebarSchoolHistory;
   window.schoolCardActions.comparison = sharedComparisonModel;
-  window.schoolCardActions.retryComparison = () => loadSharedComparison(true, {fitCoverage: true});
-  window.schoolCardActions.selectGarden = id => selectGardenById(id,true);
+  window.schoolCardActions.retryComparison = () => loadSharedComparison(true);
+  window.schoolCardActions.selectGarden = id => selectGardenById(id, !rememberAreaReturn());
   window.schoolCardActions.openDirectoryAddress = (key, openDocument = false) => {
     const row = sharedComparisonModel()?.addresses.get(key) || schoolAddressDirectory()?.addresses.get(key) || gardenExceptionRow(key);
     if (!row) return;
-    if (currentSharedAreaContext()) returnAreaContext={...currentSharedAreaContext(),column:comparisonSchoolKey};
-    else returnSchoolContext=state.selectedSchoolKey;
-    return selectAddressById(row.address_id, true, {directoryRow: row, openDocument});
+    const fromArea = rememberAreaReturn();
+    returnSchoolContext = fromArea ? '' : state.selectedSchoolKey;
+    const selection = selectAddressById(row.address_id, !fromArea, {directoryRow: row, openDocument});
+    return fromArea && !openDocument ? focusAreaDetail(selection) : selection;
   };
   const selectionCard = document.getElementById("selectionCard");
+  const dismissSelection = () => {
+    clearMapSelection();
+    document.getElementById('map')?.focus({preventScroll: true});
+  };
+  const closeSelection = document.getElementById('selectionClose');
+  if (closeSelection) {
+    closeSelection.hidden = false;
+    closeSelection.addEventListener('click', dismissSelection);
+  }
   const addressInput = document.getElementById("addressSearch");
   const schoolInput = document.getElementById("schoolSearch");
   let suggestionTimer = null;
@@ -6315,7 +6384,11 @@ function wireControls() {
   addressInput.addEventListener('blur', cancelPendingSuggestions);
   addressInput.addEventListener('keydown', event => {
     if (event.isComposing) return;
-    if (event.key === 'Escape') { cancelPendingSuggestions(); return; }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelPendingSuggestions();
+      return;
+    }
     if (popup?.hidden || !suggestionItems.length) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -6427,6 +6500,12 @@ function wireControls() {
   selectionCard.addEventListener("change", (event) => {
     if (event.target.matches?.("[data-school-source-fragment]")) changeSchoolSourceFragment(event.target);
   });
+  selectionCard.addEventListener('toggle', event => {
+    const area = currentSharedAreaContext();
+    if (!area) return;
+    if (event.target.hasAttribute('data-scope-more')) area.moreOpen = event.target.open;
+    if (event.target.hasAttribute('data-scope-compare')) area.compareOpen = event.target.open;
+  }, true);
   selectionCard.addEventListener("click", (event) => {
     if (event.target.closest("a")) return;
     if (event.target.closest('[data-retry-school-campuses]')) {
@@ -6458,24 +6537,15 @@ function wireControls() {
       state.comparisonSchoolKey=comparisonSchoolKey;
       renderSchoolSections(); renderSchools(state.schools); renderGardenTerritories();
       renderSelectionHighlights(); renderSelectionCard();
-      focusAreaSchoolCoverage(currentSharedAreaContext());
-      window.requestAnimationFrame(()=>document.querySelector(`[data-comparison-column="${CSS.escape(comparisonSchoolKey)}"]`)?.focus());
-      return;
-    }
-    const wholeSchool=event.target.closest('[data-full-school]');
-    if (wholeSchool) {
-      returnAreaContext={...currentSharedAreaContext(),column:comparisonSchoolKey};
-      selectSchoolByKey(wholeSchool.dataset.fullSchool,true);
+      window.requestAnimationFrame(() => {
+        window.schoolCompactShell?.flush();
+        document.querySelector(`[data-comparison-column="${CSS.escape(comparisonSchoolKey)}"]`)?.focus({preventScroll: true});
+      });
       return;
     }
     if (event.target.closest('[data-return-area]') && returnAreaContext) {
-      const previous=returnAreaContext;
-      resetDistrictForSearchResult(previous.schoolKeys[0].split('::')[0]);
-      document.getElementById('addressSearch').value = '';
-      document.getElementById('schoolSearch').value = '';
-      showSubmittedSearchState('school',previous.schoolKeys.map(key=>state.schoolByKey.get(key)).filter(Boolean),{...previous});
-      comparisonSchoolKey=previous.column || ''; state.comparisonSchoolKey=comparisonSchoolKey;
-      void loadSharedComparison(false, {fitCoverage: true}); return;
+      void returnToArea();
+      return;
     }
     const scopeMode=event.target.closest('[data-scope-mode]');
     const areaContext = currentSharedAreaContext();
@@ -6484,6 +6554,7 @@ function wireControls() {
       if (scopeMode.dataset.scopeMode === 'unassigned' && !areaContext.unassignedCount) return;
       if (scopeMode.dataset.scopeMode === 'all' && !(areaContext.componentCount > 1)) return;
       if (scopeMode.dataset.scopeMode === 'unassigned') areaContext.previousScopeMode = areaContext.scopeMode;
+      areaContext.moreOpen = true;
       areaContext.scopeMode = scopeMode.dataset.scopeMode;
       comparisonSchoolKey=''; state.comparisonSchoolKey='';
       state.focusedSchoolAddressId='';
@@ -6516,7 +6587,7 @@ function wireControls() {
     }
     const gardenItem = event.target.closest("[data-garden-id]");
     if (gardenItem) {
-      selectGardenById(gardenItem.dataset.gardenId, true);
+      selectGardenById(gardenItem.dataset.gardenId, !rememberAreaReturn());
       return;
     }
     const tabButton = event.target.closest("[data-card-tab]");
@@ -6589,12 +6660,18 @@ function wireControls() {
     const schoolItem = event.target.closest("[data-school-key]");
     if (schoolItem) {
       const origin = selectedAddressRow();
-      if (currentSharedAreaContext()) returnAreaContext={...currentSharedAreaContext(),column:comparisonSchoolKey};
-      selectSchoolByKey(schoolItem.dataset.schoolKey, true, origin);
+      const fromArea = rememberAreaReturn();
+      const selection = selectSchoolByKey(schoolItem.dataset.schoolKey, !fromArea, origin);
+      if (fromArea) void focusAreaDetail(selection);
     }
   });
 
   selectionCard.addEventListener("keydown", (event) => {
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      event.preventDefault();
+      dismissSelection();
+      return;
+    }
     const tab = event.target.closest(".card-tabs [data-card-tab]");
     if (tab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
       event.preventDefault();
@@ -6685,34 +6762,14 @@ function wireControls() {
     if (!interactionAdvanced) announce(`Выбран ${district ? `${district} район` : "весь Санкт-Петербург"}`);
   });
 
-  const mobileMapToggle = document.getElementById("mobileMapToggle");
-  function setMobileMapView(showMap) {
-    document.body.dataset.mobileView = showMap ? "map" : "result";
-    mobileMapToggle.setAttribute("aria-pressed", String(showMap));
-    mobileMapToggle.textContent = showMap ? "Результат" : "Карта";
-    mobileMapToggle.setAttribute("aria-label", showMap ? "Показывать результат" : "Показывать карту");
-    if (showMap) window.requestAnimationFrame(() => refitVisibleSelection());
-  }
   document.getElementById("districtColorLegend")?.addEventListener("click", (event) => {
     const district = event.target.closest("[data-legend-district]")?.dataset.legendDistrict;
     if (!district || !state.map) return;
     document.getElementById("mapTools").hidePopover();
-    if (window.matchMedia?.("(max-width: 760px)").matches) setMobileMapView(true);
     const filter = document.getElementById("districtFilter");
     filter.value = district;
     filter.dispatchEvent(new Event("change", {bubbles: true}));
   });
-  mobileMapToggle.addEventListener("click", () => {
-    const showMap = document.body.dataset.mobileView !== "map";
-    setMobileMapView(showMap);
-    announce(showMap ? "Карта открыта" : "Результат поиска открыт");
-  });
-  const refitMobileMap = () => {
-    if (document.body.dataset.mobileView === "map") refitVisibleSelection();
-  };
-  window.addEventListener("resize", refitMobileMap);
-  window.visualViewport?.addEventListener("resize", refitMobileMap);
-
   document.getElementById("clearDistrictFilter").addEventListener("click", () => {
     const control = document.getElementById("districtFilter");
     control.value = "";
@@ -7340,81 +7397,81 @@ function setupMapLayers() {
 }
 
 function setupInteractions() {
+  const schoolMarkers = new Set([layerIds.selectedSchools, layerIds.selectedSchoolHalo, layerIds.schools,
+    layerIds.schoolSectionsLabelsActive, layerIds.schoolSectionsLabels]);
   const clickThroughLayerIds = [
-    layerIds.gardenPoints,
     layerIds.selectedAddressPin,
     layerIds.selectedAddresses,
     layerIds.addresses,
-    layerIds.selectedSchools,
-    layerIds.selectedSchoolHalo,
-    layerIds.schools,
-    "selectedAreaComponentLine",
-    "selectedAreaComponentFill",
-    layerIds.schoolSectionsLabelsActive,
-    layerIds.schoolSectionsLabels,
-    layerIds.sharedSchoolSectionsHitbox,
+    layerIds.gardenPoints,
+    ...schoolMarkers,
     layerIds.sharedSchoolBuildingsLine,
     layerIds.sharedSchoolBuildingsFill,
+    layerIds.gardenLine,
+    layerIds.sharedSchoolSectionsHitbox,
     layerIds.sharedSchoolSectionsLine,
     layerIds.sharedSchoolSectionsFill,
     layerIds.schoolSectionsHitbox,
     layerIds.schoolSectionsLine,
     layerIds.schoolSectionsFill,
-    layerIds.gardenLine,
     layerIds.gardenFill
   ];
   const layerClickPriority = new Map(clickThroughLayerIds.map((layerId, index) => [layerId, index]));
+  const priority = feature => {
+    const layer = feature.layer?.id;
+    const props = mapFeatureProperties(feature);
+    if (props.shared_kind === 'building_surface') return layerClickPriority.get(layerIds.sharedSchoolBuildingsFill);
+    if (layer === layerIds.gardenFill && !isLocalityTerritory(state.gardenById.get(props.territory_id))) {
+      return layerClickPriority.get(layerIds.gardenLine);
+    }
+    return layerClickPriority.get(layer) ?? 999;
+  };
   const selectableFeaturesAtPoint = (point) => {
     if (!state.map?.queryRenderedFeatures) return [];
     const availableLayers = clickThroughLayerIds.filter((layerId) => state.map.getLayer(layerId));
     return state.map.queryRenderedFeatures(point, { layers: availableLayers })
-      .sort((left, right) => (
-        (layerClickPriority.get(left.layer?.id) ?? 999) - (layerClickPriority.get(right.layer?.id) ?? 999)
-      ));
+      .sort((left, right) => priority(left) - priority(right));
   };
   const selectMapFeature = (feature, point) => {
     const props = mapFeatureProperties(feature);
-    if (props.selected_component) return true;
     if (props.territory_id) {
-      selectGardenById(props.territory_id, false);
+      resetMapSelectionNavigation();
+      void revealMapSelection(selectGardenById(props.territory_id, false), point);
       return true;
     }
-    if (props.shared_area_key) return selectAreaFromMap(feature, point ? [point.lng,point.lat] : null);
     if (props.address_id) {
-      selectAddressById(props.address_id, false);
+      resetMapSelectionNavigation();
+      void revealMapSelection(selectAddressById(props.address_id, false), point);
       return true;
     }
-    if (props.school_key) {
-      if (VIEWER_BOOTSTRAP?.area_scope_index && state.schoolAreaTiles?.byFID.has(feature.properties?.fid) && point) {
-        return selectAreaFromMap(feature, [point.lng, point.lat]);
-      }
-      selectSchoolFromMap(props.school_key);
+    if (props.school_key && schoolMarkers.has(feature.layer?.id)) {
+      void selectSchoolFromMap(props.school_key, point);
       return true;
     }
+    if (props.shared_area_key || props.school_key) return selectAreaFromMap(feature, point);
     return false;
   };
-  const selectFeatureAtPoint = (event) => {
-    const features=selectableFeaturesAtPoint(event.point);
-    const top=mapFeatureProperties(features[0]);
-    if (!top.address_id && !top.territory_id && !top.shared_area_key && !top.selected_component
-        && ![layerIds.schools, layerIds.selectedSchools, layerIds.selectedSchoolHalo].includes(features[0]?.layer?.id)) {
-      const keys=[...new Set(features.map(mapFeatureProperties).filter(props=>props.school_key && !props.shared_area_key).map(props=>props.school_key))];
-      const schools=keys.map(key=>state.schoolByKey.get(key)).filter(Boolean);
-      if (schools.length>1) {
-        showSubmittedSearchState('school',schools);
-        const card=document.getElementById('selectionCard');
-        card.insertAdjacentHTML?.('afterbegin','<p class="scope-caption">Перекрытие расчётных областей. Выберите школу или найдите конкретный адрес.</p>');
-        window.schoolCompactShell?.revealSelection();
-        return true;
+  state.map.on('click', event => {
+    const features = selectableFeaturesAtPoint(event.point);
+    const top = mapFeatureProperties(features[0]);
+    const point = event.lngLat ? [event.lngLat.lng, event.lngLat.lat] : null;
+    if (top.school_key && !top.shared_area_key && !schoolMarkers.has(features[0]?.layer?.id)) {
+      const areas = new Map();
+      for (const feature of features) {
+        const props = mapFeatureProperties(feature);
+        if (!props.school_key || props.shared_area_key || schoolMarkers.has(feature.layer?.id)) continue;
+        areas.set(props.school_key, {key:feature.properties?.fid, district:props.district});
+      }
+      if (areas.size > 1) {
+        const hits = [...areas.values()];
+        const schoolKeys = [...areas.keys()].sort();
+        if (selectMapArea({kind:'overlap', key:`overlap:${schoolKeys.join('|')}`, schoolKeys,
+          areaHits:point && hits.every(hit => state.schoolAreaTiles?.byFID.has(hit.key)) ? hits : [], clickPoint:point, scopeMode:'component'})) return;
       }
     }
     for (const feature of features) {
-      if (selectMapFeature(feature,event.lngLat)) return true;
+      if (selectMapFeature(feature, point)) return;
     }
-    return false;
-  };
-  state.map.on("click", (event) => {
-    if (!selectFeatureAtPoint(event)) clearMapSelection();
   });
 
   // Resolve overlapping fill/line/shared layers once per frame. Per-layer

@@ -60,7 +60,7 @@ test('current matrix keeps real differing memberships, all house suffixes, sourc
   const street=model.streets.find(street=>street.locality==='Стрельна');
   assert.deepEqual(Array.from(street.counts),[2,2,1]);
   assert.equal(street.items.length,2);assert.match(street.items[0].label,/39/);assert.match(street.items[0].label,/А/);
-  assert.equal(model.streets.find(street=>street.key.startsWith('|')).locality,'Населённый пункт не указан');
+  assert.equal(model.streets.find(street => street.locality === 'Населённый пункт не указан').items[0].key, 'unscoped');
 });
 test('whole garden stays one matrix row and only differing household memberships appear as exceptions',()=>{
   const r=rig();r.context.__keys=keys;
@@ -68,9 +68,30 @@ test('whole garden stays one matrix row and only differing household memberships
   r.context.__rows=[row('g1','1',['413','421',gym],{canonical_address:'СНТ Ягодка, дом 1',source_fragment_id:'f'}),
     row('g2','2',['413','421'],{canonical_address:'СНТ Ягодка, дом 2',source_fragment_id:'f'})];
   const model=r.run('buildSharedComparisonModel(__rows,__keys)');
-  assert.equal(model.streets.length,1);assert.equal(model.streets[0].name,'СНТ Ягодка (все)');
+  assert.equal(model.streets.length,1);assert.equal(model.streets[0].name,'СНТ Ягодка');
+  assert.equal(model.streets[0].whole, true);
   assert.deepEqual(Array.from(model.streets[0].counts),[1,1,1]);assert.equal(model.streets[0].items.length,1);
   assert.equal(model.streets[0].items[0].key,'g2');
+});
+
+test('the area card opens as a list and keeps comparison in a closed disclosure', () => {
+  const r = rig();
+  r.context.rows = [row('shared', '1', ['413', '421'])];
+  r.context.keys = keys.slice(0, 2);
+  const html = r.run(`
+    VIEWER_BOOTSTRAP = {area_scope_index:{}};
+    state.searchMode = 'school';
+    state.sharedAreaSelection = {key:'area', kind:'assignment_zone', token:state.selectionRequestToken, schoolKeys:keys};
+    const context = currentSharedAreaContext();
+    const identity = sharedComparisonIdentity(context);
+    sharedComparisonCache = {identity, model:buildSharedComparisonModel(rows, keys, identity, {geographic:true})};
+    renderSharedComparisonCard(context);
+  `);
+  assert.match(html, /Выбранный участок.*1 адрес на участке/s);
+  assert.match(html, /data-shared-comparison="list"/);
+  assert.match(html, /<details class="scope-more" data-scope-more>/);
+  assert.match(html, /Сравнить школы/);
+  assert.doesNotMatch(html, /<table/);
 });
 
 test('explicit settlement prefixes, suffixes and capitalization reconcile without absorbing a city homonym',()=>{

@@ -1145,10 +1145,6 @@ h1 {
   font-weight: 800;
 }
 
-.mobile-map-toggle {
-  display: none;
-}
-
 .panel-fixed {
   flex: 0 0 auto;
   padding: 12px 14px 0;
@@ -1706,12 +1702,6 @@ button.address-item.action {
     padding: 11px 12px 9px;
   }
 
-  .mobile-map-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
   .panel-fixed {
     padding: 10px 11px 0;
   }
@@ -1745,23 +1735,6 @@ button.address-item.action {
   }
 
   .candidate-list > button, .address-item.action { min-height: 28px; }
-
-  body[data-mobile-view="map"] .panel {
-    height: 72px;
-    min-height: 72px;
-    max-height: 72px;
-  }
-
-  body[data-mobile-view="map"] .panel-fixed,
-  body[data-mobile-view="map"] .panel-scroll {
-    display: none;
-  }
-
-  body[data-mobile-view="map"] .panel-header {
-    width: 100%;
-    box-sizing: border-box;
-    border-bottom: 0;
-  }
 
 }
 
@@ -1957,7 +1930,6 @@ source-evidence[hidden] { display: none; }
 .license-content .secondary-details { border: 0; font-size: var(--type-body); }
 @media (max-width: 760px) {
   .panel { max-height: min(86dvh, 780px); }
-  body[data-mobile-view="map"] .panel-footer { display: none; }
   .panel-footer { padding-inline: 11px; }
   .search-mode button { min-height: 40px; }
   .source-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 12px; }
@@ -2083,7 +2055,6 @@ body.atlas-viewer .address-search-field { display: block; }
 .atlas-viewer .list-title { color: var(--muted-ink); font-size: var(--type-note); font-weight: 500; }
 .atlas-viewer .address-table-row > .address-item.action { min-height: 28px; background: none; }
 .atlas-viewer .school-answer { background: #f4f6fc; border-color: #dce3f3; }
-.atlas-viewer .mobile-map-toggle { z-index: 4; position: fixed; left: 12px; bottom: 8px; min-height: 32px; padding: 4px 12px; border: 1px solid #d7dde6; border-radius: 9px; color: var(--accent); background: #fff; font-size: var(--type-compact); }
 @media (max-width: 760px) {
   .atlas-viewer .panel { top: max(12px, env(safe-area-inset-top)); bottom: auto; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); width: auto; max-width: none; max-height: calc(100dvh - 58px); border-radius: 16px; }
   .atlas-viewer .panel-header { padding: 17px 18px 13px; }
@@ -2091,7 +2062,6 @@ body.atlas-viewer .address-search-field { display: block; }
   .atlas-viewer .panel-scroll { padding: 22px 18px 0; }
   .atlas-viewer .panel-footer { padding-inline: 18px; }
   .atlas-viewer .card-tabs { display: flex; }
-  .atlas-viewer[data-mobile-view="map"] .panel { display: none; }
 }
 
 /* Compact map control: the sidebar itself never owns a scrolling surface. */
@@ -2206,7 +2176,6 @@ body[data-sidebar-very-short="true"] .atlas-viewer #sidebarContent .atlas-scroll
 .atlas-viewer[data-sidebar-density="short"] .footer-build small { display: none; }
 .atlas-viewer[data-sidebar-density="tiny"] .footer-build small { display: none; }
 .atlas-viewer[data-sidebar-density="tiny"] .footer-build { position: absolute; top: 3px; right: 45px; padding: 0; }
-.atlas-viewer[data-sidebar-density="tiny"]:has(.panel:not([data-collapsed="true"])) .mobile-map-toggle { display: none; }
 .atlas-viewer[data-sidebar-density="tiny"] .panel { top: 8px; max-height: calc(100dvh - 16px); }
 /* Keep the complete school identity and primary controls visible in short windows. */
 .atlas-viewer[data-sidebar-density="tiny"] .panel-header { padding-block: 3px; }
@@ -2234,7 +2203,6 @@ body[data-sidebar-very-short="true"] .atlas-viewer #sidebarContent .atlas-scroll
 .atlas-viewer[data-sidebar-density="tiny"] .panel-footer-links > button { min-height: 24px; }
 @media (max-width: 760px) {
   .atlas-viewer[data-sidebar-density="tiny"] .panel-footer { padding-left: 14px; }
-  .atlas-viewer[data-sidebar-density="tiny"] .mobile-map-toggle { z-index: 1001; }
 }
 /* Keep the answer and its uncertainty at every height. Compress secondary
    chrome instead of removing the school's number or a missing-point warning. */
@@ -2349,7 +2317,7 @@ body[data-sidebar-very-short="true"] .atlas-viewer #sidebarContent .atlas-scroll
 [data-street-directory] > .street-directory { flex: 1 1 auto; }
 .atlas-viewer .panel-scroll { overflow: auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
 .atlas-viewer .panel-scroll:has(.street-directory) { overflow: hidden; }
-.atlas-viewer .panel-fixed:has(+ .panel-scroll .school-identity) #stats { display: none; }
+.atlas-viewer .panel:has(.panel-scroll .school-identity) .panel-fixed #stats { display: none; }
 .atlas-viewer .compact-summary .address-assignment {
   display: flex;
   flex-wrap: wrap;
@@ -2555,7 +2523,7 @@ body[data-sidebar-very-short="true"] .atlas-viewer #sidebarContent .atlas-scroll
 .atlas-viewer .panel-header { padding: var(--sidebar-section-gap) var(--sidebar-inset); }
 .atlas-viewer .panel .panel-fixed { padding: 0 var(--sidebar-inset) var(--sidebar-section-gap); }
 .atlas-viewer[data-sidebar-density="tiny"] .panel .panel-fixed { padding-top: 4px; padding-inline-end: calc(var(--sidebar-inset) + 24px); }
-.atlas-viewer .panel-fixed:has(+ .panel-scroll #selectionCard:empty) { border-bottom: 0; }
+.atlas-viewer .panel:has(#selectionCard:empty) .panel-fixed { border-bottom: 0; }
 .atlas-viewer .panel-fixed .search-shell { margin-top: var(--sidebar-control-gap); }
 .atlas-viewer .search-row { min-height: var(--sidebar-search-height); padding-left: var(--sidebar-control-inset); border-radius: var(--sidebar-control-radius); }
 .atlas-viewer .search-form input { font-size: var(--type-control); padding-block: 7px; }
@@ -2582,7 +2550,22 @@ body[data-sidebar-very-short="true"] .atlas-viewer #sidebarContent .atlas-scroll
 .shared-comparison-status { padding: 10px 0; font-size: var(--type-compact); color: var(--muted-ink); }
 .scope-title { font-size: var(--type-heading); line-height: 1.2; margin: 7px 0 3px; }
 .scope-schools, .scope-caption, .scope-count { font-size: var(--type-compact); line-height: 1.35; margin: 3px 0; }
+.scope-schools { display: flex; flex-wrap: wrap; gap: 4px; }
+.scope-schools button {
+  padding: 5px 8px;
+  min-height: 32px;
+  text-align: start;
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+.scope-count { margin-top: 8px; font-weight: 650; }
 .scope-caption { color: var(--muted-ink); }
+.scope-more { margin-block: 4px 0; font-size: var(--type-compact); }
+.scope-more > summary { padding-block: 6px; color: var(--accent-dark); cursor: pointer; }
 .scope-actions { display:flex; flex-wrap:wrap; gap:4px 12px; margin:6px 0; }
 .scope-actions button, .scope-return { border:0; padding:3px 0; background:none; color:var(--accent); font:inherit; font-size:var(--type-compact); text-align:left; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
 .comparison-directory thead { position:sticky; top:0; background:white; z-index:1; }
@@ -2666,11 +2649,120 @@ body[data-sidebar-very-short="true"] .atlas-viewer #sidebarContent .atlas-scroll
   .street-house, .street-house-name, .address-info-trigger { min-height: 36px; }
   .address-info-trigger { width: 36px; flex-basis: 36px; }
 }
+.atlas-viewer .panel-scroll { position: relative; }
+.atlas-viewer .panel-scroll:has(.scope-more) { overflow-y: auto; }
+.selection-close {
+  position: sticky;
+  z-index: 3;
+  top: 4px;
+  flex: none;
+  margin-inline-start: auto;
+  margin-block-end: -34px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font: 1.4rem/1 var(--font-ui);
+  cursor: pointer;
+}
+.selection-close:hover { background: var(--line); }
+.selection-close[hidden], .panel-scroll:has(#selectionCard:empty) .selection-close { display: none; }
+#selectionCard > :is(#selectionHeading, .school-identity, .selection-notice, .search-empty, .scope-return, :first-child) {
+  padding-inline-end: 40px;
+}
+#selectionCard > .scope-return ~ :is(#selectionHeading, .school-identity, .selection-notice) { padding-inline-end: 0; }
+
 @media (max-width: 760px) {
-  .atlas-viewer .panel:not([data-collapsed="true"]) {
-    right: auto;
-    width: min(390px, calc((100vw - 24px) / var(--sidebar-scale)));
-    max-width: calc((100vw - 24px) / var(--sidebar-scale));
+  .atlas-viewer[data-sidebar-density] .panel:not([data-collapsed="true"]) {
+    --sidebar-scale: 1;
+    position: fixed;
+    inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      calc(44px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    width: auto;
+    max-width: none;
+    min-height: 0;
+    max-height: none;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    pointer-events: none;
   }
-  .atlas-viewer[data-sidebar-density] .panel:not([data-collapsed="true"]) { max-height: calc((var(--visible-height, 100dvh) - 62px) / var(--sidebar-scale)); }
+  .atlas-viewer .panel:not([data-collapsed="true"]) #sidebarContent {
+    display: grid;
+    grid-template-rows: auto minmax(24px, 1fr) minmax(0, max-content) auto;
+    height: 100%;
+  }
+  .atlas-viewer .panel #sidebarContent .atlas-scroll { display: contents; }
+  .atlas-viewer .panel:not([data-collapsed="true"]) .sidebar-toggle { right: 53px; pointer-events: auto; }
+  .panel-search {
+    grid-row: 1;
+    margin-inline-end: 47px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--paper);
+    box-shadow: 0 2px 12px #193b4824;
+    pointer-events: auto;
+  }
+  .atlas-viewer .panel-search {
+    --sidebar-control-gap: 5px;
+    --sidebar-search-height: 43px;
+  }
+  .atlas-viewer .panel-search .panel-header { padding: 5px 10px; }
+  .atlas-viewer .panel-search .brand-wordmark { width: 88px; flex-basis: 88px; }
+  .atlas-viewer .panel-search .brand-city { margin: 0; }
+  .atlas-viewer .panel-search .brand-city > span { display: none; }
+  .atlas-viewer .panel-search :is(.brand-copy h1, .district-filter-status) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .atlas-viewer .panel .panel-fixed { padding-inline: 10px; border: 0; border-radius: 0 0 14px 14px; }
+  .atlas-viewer .panel .panel-scroll {
+    grid-row: 3;
+    display: flex;
+    min-width: 0;
+    max-height: calc(var(--visible-height, 100dvh) * .36);
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: 14px 14px 0 0;
+    background: var(--paper);
+    pointer-events: auto;
+  }
+  .atlas-viewer .panel:has(.scope-more) .panel-scroll,
+  .atlas-viewer .panel[data-school-history="true"] .panel-scroll { overflow: hidden; }
+  .atlas-viewer .panel:has(#address-document-evidence:not([hidden])) .panel-scroll {
+    max-height: calc(var(--visible-height, 100dvh) * .54);
+  }
+  .atlas-viewer #selectionSummary {
+    flex: 1 1 auto;
+    display: block;
+    padding: 8px 12px 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .atlas-viewer #selectionCard .street-directory:not(.comparison-directory) { max-height: none; overflow: visible; }
+  .atlas-viewer .scope-title { margin-top: 3px; }
+  .atlas-viewer .panel .panel-footer {
+    grid-row: 4;
+    min-width: 0;
+    padding: 0 12px 4px;
+    border: 1px solid var(--line);
+    border-radius: 0 0 14px 14px;
+    background: var(--paper);
+    box-shadow: 0 3px 10px #193b481a;
+    pointer-events: auto;
+  }
+  .atlas-viewer .panel:has(#selectionCard:empty) .panel-footer { border-radius: 12px; }
+  .selection-close { position: absolute; width: 40px; height: 40px; margin: 0; inset: 4px 6px auto auto; }
+  .map-tools-button { left: 8px; right: auto; bottom: calc(4px + env(safe-area-inset-bottom)); }
 }
