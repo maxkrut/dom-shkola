@@ -70,6 +70,7 @@ export class StaticSourceEvidence {
     this.host.innerHTML = `<div class="source-snippet">
       ${schoolCrop ? `<span class="snippet-caption school-caption">Школа в документе</span>${svg(plan, image, schoolCrop, `${schoolLabel(spec.school)} в исходном PDF`)}` : ''}
       <span class="snippet-caption address-caption">${escape(plan.label || (!plan.crop ? 'Страница документа' : spec.mode === 'school' ? 'Пример строки закрепления' : spec.rule ? 'Правило закрепления' : 'Адрес в документе'))}</span>
+      <div class="evidence-actions"><button type="button" class="text-button" data-evidence-view="page">Вся страница ↗</button></div>
       ${inlineSourceFragment(svg(plan, image, view, 'Настоящий фрагмент PDF с отмеченным текстом источника'), fragmentLabel)}
       ${spec.mode === 'school' && spec.label ? `<p class="evidence-note">${escape(spec.label)}</p>` : ''}
       ${spec.parallel ? '<p class="evidence-note">Фрагмент параллельного официального PDF. Исходная таблица доступна в ссылках на источник.</p>' : ''}
@@ -77,7 +78,7 @@ export class StaticSourceEvidence {
       ${!plan.exact && spec.mode !== 'school' ? '<p class="evidence-note">Показан контекст строки. Номер дома отдельно не выделен.</p>' : ''}
       ${plan !== this.plan ? '<button type="button" class="text-button" data-main-fragment>Вернуться к строке адреса</button>' : ''}
       ${(this.plan.contexts || []).map((context, index) => `<div class="source-continuation"><span class="snippet-caption">${escape(context.label || 'Продолжение строки документа')}</span><div class="source-context-controls"><button type="button" class="text-button" data-context="${index}">Показать фрагмент страницы ${context.page.number}</button>${this.originalLink(context)}</div></div>`).join('')}
-      </div><div class="evidence-actions"><button type="button" class="text-button" data-evidence-view="page">Вся страница ↗</button></div>`;
+      </div>`;
     bindSourcePageAction(this.host, fragmentLabel, trigger => this.open(plan, 'page', trigger),
       () => svg(plan, image, [0, 0, plan.page.width, plan.page.height], 'Страница исходного PDF'));
     this.host.querySelector('[data-main-fragment]')?.addEventListener('click', () => this.load(this.plan, { reveal: true }));

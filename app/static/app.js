@@ -2294,6 +2294,7 @@ class SchoolCapsules {
     this.buttonPoolLimit = 768;
     this.root = document.createElement("div");
     this.root.className = "school-capsules";
+    this.root.setAttribute("role", "group");
     this.root.setAttribute("aria-label", "Школы на карте");
     map.getContainer().append(this.root);
     this.schedule = () => {
@@ -4600,6 +4601,15 @@ function atlasStreetLabel(value) {
     .replace(/переулок/giu, 'пер.').replace(/набережная/giu, 'наб.');
 }
 
+function addressChoiceLabel(row) {
+  return atlasStreetLabel(addressTitle(row)).replace(
+    /(,\s*(?:дом\s+|д\.\s*)?\d+[\p{L}\d/-]*)(.+)$/iu,
+    (_, house, suffix) => house + suffix
+      .replace(/\s+к(?:орп)?\.?\s*(\d+[\p{L}]?)(?=\s|,|$)/giu, ', корпус $1')
+      .replace(/\s+лит\.?\s*([\p{L}])(?=\s|,|$)/giu, (_, letter) => `, литера ${letter.toLocaleUpperCase('ru')}`)
+  );
+}
+
 function atlasStreetHeading(value) {
   const label = String(value || '').replace(/\s+/g,' ').trim();
   const types = [
@@ -4772,6 +4782,9 @@ function sidebarAddressDocuments(row = selectedAddressRow()) {
     return {
       current: sourceFragmentPeriod(item) === 'current',
       label: `${period} · ${sourceCompactTitle(item)} · ${school}${page ? ` · стр. ${page}` : ''}`,
+      documentKey: sourceGroupKey(item),
+      documentLabel: `${period} · ${historyDocumentTitle(item)}`,
+      fragmentLabel: `${school}${page ? ` · с. ${page}` : ''}`,
       compactLabel: `${period} · ${historyDocumentTitle(item)}${showSchool ? ` · ${school}` : ''}${page ? ` · с. ${page}` : ''}`,
       spec: addressEvidenceSpec(item),
       html: `<div class="address-source-meta">${source}${item.source_house_rule ? `<p>Правило: ${escapeHtml(item.source_house_rule)}</p>` : ''}</div>`
@@ -4991,9 +5004,9 @@ function renderSharedComparisonCard(context) {
   const note = otherAddresses ? 'Дома за пределами выбранной зоны и адреса без точной точки.'
     : 'Границы приблизительные. Закрепление проверяйте по адресу.';
   const header = `<h2 id="selectionHeading" class="scope-title" tabindex="-1">${building ? 'Дом' : 'Выбранный участок'}</h2>
-    ${building ? '' : sharedAreaSchoolChoicesHtml(context)}
+    ${building ? '' : `<p class="scope-caption">${note}</p>${sharedAreaSchoolChoicesHtml(context)}`}
     ${otherAddresses ? `<div class="scope-actions"><button type="button" data-scope-mode="${previousMode}">← ${previousMode === 'all' ? 'К общим участкам' : 'К участку'}</button></div>` : ''}`;
-  if (!model) return header + (!building ? `<p class="scope-caption">${note}</p>` : '') + sharedComparisonStatusHtml(context);
+  if (!model) return header + sharedComparisonStatusHtml(context);
   const count = `${model.addresses.size} ${ruPlural(model.addresses.size,'адрес','адреса','адресов')}`;
   const listTitle = building ? `${count} в контуре` : otherAddresses ? `Другие адреса школ · ${count}`
     : !VIEWER_BOOTSTRAP?.area_scope_index ? `Адреса школ · ${count}` : allParts ? `${count} на общих участках` : `${count} на участке`;
@@ -5016,7 +5029,7 @@ function renderSharedComparisonCard(context) {
     ${building && model.addresses.size ? '<p class="scope-caption">Выберите адрес, чтобы открыть школы и документ.</p>' : ''}
     ${model.addresses.size ? '<div data-street-directory data-shared-comparison="list"></div>'
       : `<p class="scope-caption">${building ? 'В этом контуре нет проверенных адресных точек. Найдите дом по адресу.' : 'В списке участка нет адресов. Попробуйте поиск по адресу.'}</p>`}
-    ${building ? '' : `<p class="scope-caption">${note}</p>`}${more}`;
+    ${more}`;
 }
 
 function sharedComparisonStatusHtml(context) {
@@ -5249,16 +5262,16 @@ function renderAddressSearchState() {
     `;
   }
   if (!state.addressSearchResults.length) {
-    return `<div class="search-empty"><strong>Адрес или СНТ не найдены</strong><span>Проверьте номер дома либо название СНТ и выбранный район. Непроверенные территории пока не включены в поиск.</span></div>`;
+    return `<div class="search-empty"><strong>Адрес или СНТ не найдены</strong><span>Проверьте район и запрос. Попробуйте ввести улицу и номер дома, например «Будапештская 22», или название СНТ. Непроверенные территории пока не включены в поиск.</span></div>`;
   }
   return `
     <div class="result-eyebrow">Нужно уточнение</div>
     <h2 id="selectionHeading" class="card-title" tabindex="-1">Выберите адрес</h2>
-    <div class="card-subtitle">Найдено ${state.addressSearchResults.length} ${ruPlural(state.addressSearchResults.length, "похожее совпадение", "похожих совпадения", "похожих совпадений")}.</div>
+    <div class="card-subtitle">Проверьте район, корпус и литеру дома.</div>
     <div class="candidate-list">
       ${state.addressSearchResults.map((row) => `
         <button type="button" data-address-id="${escapeAttr(row.address_id)}">
-          <strong>${escapeHtml(addressTitle(row))}</strong>
+          <strong>${escapeHtml(addressChoiceLabel(row))}</strong>
           <span>${escapeHtml(row.district ? `${row.district} район` : "Санкт-Петербург")}</span>
           <em>${escapeHtml(currentAddressAssignments(row).map((item) => normalizeSchoolNumber(item.school_number)).filter(Boolean).map(schoolReference).join(", ") || "школа не указана")}</em>
           <b aria-hidden="true">→</b>
@@ -6199,8 +6212,10 @@ async function submitAddressSearch() {
     return;
   }
   if (token !== state.selectionRequestToken || input.value.trim() !== value) return;
+  const candidates = searchAddressCandidates(value, 8);
+  const severalDistricts = new Set(candidates.map(row => row.district)).size > 1;
   const listed = state.addressOptionByLabel.get(value);
-  const exact = listed || findAddressByFreeText(value);
+  const exact = severalDistricts ? null : listed || findAddressByFreeText(value);
   if (exact) {
     selectAddressById(exact.address_id, true);
     return;
@@ -6210,7 +6225,6 @@ async function submitAddressSearch() {
     announce(`Найдено территорий: ${gardens.length}`);
     return;
   }
-  const candidates = searchAddressCandidates(value, 8);
   showSubmittedSearchState("address", candidates);
   announce(candidates.length ? `Найдено ${candidates.length} похожих адресов; выберите нужный` : "Адрес не найден");
 }
@@ -6243,10 +6257,21 @@ function resetDistrictForSearchResult(district) {
   return true;
 }
 
-function prioritizeSearchSuggestions(items, district = selectedDistrict()) {
-  return items.map((item, index) => ({item,index})).sort((a,b) =>
+function prioritizeSearchSuggestions(items, district = selectedDistrict(), groupAddressDistricts = false) {
+  const ordered = items.map((item, index) => ({item,index})).sort((a,b) =>
     Number((b.item.row.properties?.district || b.item.row.district) === district)
     - Number((a.item.row.properties?.district || a.item.row.district) === district) || a.index-b.index).map(({item})=>item);
+  if (!groupAddressDistricts) return ordered;
+  const groups = new Map();
+  for (const item of ordered) {
+    if (item.kind !== 'address') continue;
+    const key = item.row.district;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  const groupedAddresses = [...groups.values()].flat();
+  let nextAddress = 0;
+  return ordered.map(item => item.kind === 'address' ? groupedAddresses[nextAddress++] : item);
 }
 
 function searchSuggestionWarning(item, district = selectedDistrict()) {
@@ -6344,12 +6369,15 @@ function wireControls() {
   };
   const drawSuggestions = (message = '') => {
     if (!popup || document.activeElement !== addressInput || !addressInput.value.trim()) return closeSuggestions();
-    const size = suggestionPageSize(), start = suggestionPage * size;
-    if (start >= suggestionItems.length) suggestionPage = 0;
+    const size = suggestionPageSize();
+    if (activeSuggestion >= 0) suggestionPage = Math.floor(activeSuggestion / size);
+    if (suggestionPage * size >= suggestionItems.length) suggestionPage = 0;
     options.innerHTML = suggestionItems.slice(suggestionPage * size, (suggestionPage + 1) * size).map((item, offset) => {
       const index = suggestionPage * size + offset;
       const warning = searchSuggestionWarning(item);
-      return `<div id="suggestion-${index}" role="option" aria-selected="${index === activeSuggestion}" data-suggestion-index="${index}"><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.subtitle)}${warning ? ` · <span class="suggestion-filter-warning">${escapeHtml(warning)}</span>` : ''}</small></div>`;
+      const label = `<strong>${escapeHtml(item.label)}</strong>`;
+      const district = `<small${item.kind === 'address' ? ' class="suggestion-district"' : ''}>${escapeHtml(item.subtitle)}${warning ? ` · <span class="suggestion-filter-warning">${escapeHtml(warning)}</span>` : ''}</small>`;
+      return `<div id="suggestion-${index}" role="option" aria-selected="${index === activeSuggestion}" data-suggestion-index="${index}">${item.kind === 'address' ? district + label : label + district}</div>`;
     }).join('');
     status.textContent = message || (suggestionItems.length ? 'Выберите подсказку · ↑ ↓ Enter' : 'Совпадений нет. Уточните запрос.');
     pager.innerHTML = suggestionItems.length > size ? `<button type="button" data-suggestion-page="-1" aria-label="Предыдущие подсказки" ${suggestionPage === 0 ? 'disabled' : ''}>←</button><button type="button" data-suggestion-page="1" aria-label="Следующие подсказки" ${(suggestionPage + 1) * size >= suggestionItems.length ? 'disabled' : ''}>→</button>` : '';
@@ -6392,8 +6420,10 @@ function wireControls() {
     if (popup?.hidden || !suggestionItems.length) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      activeSuggestion = (activeSuggestion + (event.key === 'ArrowDown' ? 1 : -1) + suggestionItems.length) % suggestionItems.length;
-      suggestionPage = Math.floor(activeSuggestion / suggestionPageSize()); drawSuggestions();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      if (activeSuggestion < 0) activeSuggestion = step > 0 ? 0 : suggestionItems.length - 1;
+      else activeSuggestion = (activeSuggestion + step + suggestionItems.length) % suggestionItems.length;
+      drawSuggestions();
     } else if (event.key === 'Enter' && activeSuggestion >= 0) {
       event.preventDefault(); chooseSuggestion(activeSuggestion);
     }
@@ -6429,7 +6459,7 @@ function wireControls() {
           ...(VIEWER_BOOTSTRAP?.garden_follow_up || []).map(properties => ({properties}))];
         const distinctRows = window.suppressGardenHouseDuplicates(rows, gardenRows, knownGardens);
         suggestionItems = prioritizeSearchSuggestions([...local, ...distinctRows.map(row => ({kind:'address', row,
-          label:atlasStreetLabel(addressTitle(row)), subtitle:row.district + ' район'}))]).slice(0, 12);
+          label:addressChoiceLabel(row), subtitle:row.district + ' район'}))], district, Boolean(queryHouseToken(value))).slice(0, 12);
         drawSuggestions();
       } catch (error) {
         if (error.name !== 'AbortError' && sequence === suggestionSequence) {
@@ -7570,6 +7600,7 @@ function createMap() {
   });
   state.map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
   state.map.addControl(new maplibregl.AttributionControl({ compact: false }), "bottom-right");
+  state.map.once("load", () => document.getElementById("mapLoading")?.setAttribute("hidden", ""));
 }
 
 function waitForMapReady(timeoutMs = 20000) {
@@ -7608,7 +7639,11 @@ function waitForMapReady(timeoutMs = 20000) {
 
 async function init() {
   const initStartedAt = performance.now();
-  await loadDistrictConfig();
+  createMap();
+  const mapReady = waitForMapReady().then(() => {
+    document.documentElement.dataset.viewerMapReadyMs = String(Math.round(performance.now() - initStartedAt));
+  });
+  await Promise.all([loadDistrictConfig(), mapReady]);
   const reviewDecisionsPromise = VIEWER_API ? Promise.resolve(VIEWER_BOOTSTRAP.review_decisions) : fetchDistrictEvidenceCsvs(
     DISTRICT_REVIEW_DECISION_FILES,
     state.reviewDecisionLoadFailures,
@@ -7636,9 +7671,6 @@ async function init() {
     return rows;
   });
 
-  createMap();
-  await waitForMapReady();
-  document.documentElement.dataset.viewerMapReadyMs = String(Math.round(performance.now() - initStartedAt));
   setupMapLayers();
   setupInteractions();
 
@@ -7730,6 +7762,7 @@ async function init() {
 
 init().catch((error) => {
   console.error(error);
+  document.getElementById("mapLoading")?.setAttribute("hidden", "");
   document.getElementById("stats").textContent = `Ошибка загрузки: ${error.message}`;
   const card = document.getElementById("selectionCard");
   if (card) {

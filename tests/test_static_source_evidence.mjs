@@ -68,6 +68,7 @@ test('one full physical image under crop/rotation; contexts remain lazy and use 
     f.complete(0); await loading;
     assert.match(f.host.innerHTML, /<image href="blob:page-0" x="0" y="0" width="600" height="800"/);
     assert.match(f.host.innerHTML, /rotate\(90\)/);
+    assert.match(f.host.innerHTML, /data-evidence-view="page"[\s\S]*class="source-crop-frame"/, 'the page switch precedes the image');
     assert.match(f.host.innerHTML, /data-context="0"/);
     assert.equal(f.calls.length, 1, 'context images do not load eagerly');
     assert.equal(f.host.querySelector('.source-crop-button').focused, undefined, 'automatic preview does not steal keyboard focus');

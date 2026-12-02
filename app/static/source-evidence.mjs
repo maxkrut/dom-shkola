@@ -68,6 +68,7 @@ export function bindSourcePageAction(host, label, openPage, renderPage) {
     setFragment(fullPage ? renderPage() : fragment, fullPage ? 'страница документа' : label);
     caption.textContent = fullPage ? 'Страница документа' : fragmentCaption;
     action.textContent = fullPage ? 'Вернуться к фрагменту' : 'Вся страница';
+    if (action === document.activeElement) action.scrollIntoView({block: 'nearest', inline: 'nearest'});
   });
 }
 
@@ -237,7 +238,7 @@ class SourceEvidence extends (globalThis.HTMLElement || class {}) {
         this.region = region;
         if (globalThis.window.schoolViewerApi.isStaticDelivery) {
           this.plan = bindSourceDisplay(plan, {...spec, sha256:region.sha256});
-          const { StaticSourceEvidence } = await import('./static-source-evidence.mjs?v=20261111-fragment-scroll');
+          const { StaticSourceEvidence } = await import('./static-source-evidence.mjs?v=20261202-viewer-quality');
           if (!this.isConnected || ticket !== this.ticket) return;
           this.staticView = new StaticSourceEvidence(this, spec, this.plan,
             { svg, escape, localPdfHref, originalDocumentLink, schoolLabel, sourceViewPoint, sourceViewGeometry, sourceZoomWidth,
@@ -287,13 +288,14 @@ class SourceEvidence extends (globalThis.HTMLElement || class {}) {
       this.innerHTML = `<div class="source-snippet">
         ${schoolCrop ? `<span class="snippet-caption school-caption">Школа в документе</span>${svg(plan,schoolImage,schoolCrop,`${schoolLabel(spec.school)} в исходном PDF`,true,this.region ? schoolCrop : null)}` : ""}
         <span class="snippet-caption address-caption">${!plan.crop ? "Страница документа" : spec.mode === "school" ? "Пример строки закрепления" : spec.rule ? "Правило закрепления" : "Адрес в документе"}</span>
+        <div class="evidence-actions"><button type="button" class="text-button" data-evidence-view="page">Вся страница ↗</button></div>
         ${inlineSourceFragment(svg(plan,this.image,view,"Настоящий фрагмент PDF с отмеченным текстом источника",true,this.region ? view : null), fragmentLabel)}
         ${(plan.contexts || []).map((context,index) => `<div class="source-continuation"><span class="snippet-caption">${escape(String(context.label || "Продолжение строки документа").replace(/[\u2013\u2014]/gu,'-'))}</span>${svg(context,this.imageUrl(`context:${index}`),context.crop,context.label || "Контекст привязки на другой странице",true,context.crop)}<a href="${escape(localPdfHref(spec.rawFile,context.page.number))}" target="_blank" rel="noopener">Страница ${context.page.number} исходного PDF ↗</a></div>`).join("")}
         ${spec.mode === "school" && spec.label ? `<p class="evidence-note">${escape(spec.label)}</p>` : ""}
         ${spec.parallel ? '<p class="evidence-note">Фрагмент параллельного официального PDF. Исходная таблица доступна в ссылках на источник.</p>' : ""}
         ${spec.fromFifthGrade ? '<p class="evidence-note">Список относится к приёму с 5-го класса.</p>' : spec.rule ? '<p class="evidence-note">В документе указано общее правило; отдельный дом может не перечисляться.</p>' : ""}
         ${!plan.exact && spec.mode !== "school" ? '<p class="evidence-note">Показан контекст строки. Номер дома отдельно не выделен.</p>' : ""}
-      </div><div class="evidence-actions"><button type="button" class="text-button" data-evidence-view="page">Вся страница ↗</button></div>`;
+      </div>`;
       bindSourcePageAction(this, fragmentLabel, trigger => this.open('page', trigger),
         () => svg(plan, this.region ? this.imageUrl('page') : this.image, [0, 0, plan.page.width, plan.page.height], 'Страница исходного PDF'));
     } catch {

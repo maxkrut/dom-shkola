@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.5 - 2026-12-02
+
+- **Поиск.** Подсказки для конкретного дома сгруппированы по районам. Варианты из разных районов требуют явного выбора адреса. В пустом результате появился пример запроса.
+- **Участки и документы.** Приблизительные границы поясняются в начале карточки. Сравнение школ открывается по запросу. Одинаковые документы сгруппированы, а переключатель целой страницы расположен до изображения. Легенда показывает границы СНТ.
+- **Мобильная карта.** Панель занимает своё место при первой отрисовке. Длинные адреса помещаются рядом с кнопкой закрытия, исправлено переполнение панели документа. Карта показывает состояние загрузки.
+- **Доступность.** Ссылка пропуска ведёт к полю поиска, исправлены доступные имена и контраст меток на карте.
+
+<details>
+<summary>English</summary>
+
+- **Search.** Address suggestions for a specific house are grouped by district. When matches span districts, the user chooses the address explicitly. The empty state includes an example query.
+- **Areas and documents.** The approximate boundary note appears at the top of the card. School comparison opens on request. Excerpts from the same document are grouped, and the full-page switch sits before the image. The legend includes garden association boundaries.
+- **Mobile map.** The panel takes its position on the first paint. Long addresses fit next to the close button and the document panel no longer overflows. The map shows a loading state.
+- **Accessibility.** The skip link goes to the search field. Accessible names and map badge contrast have been improved.
+
+</details>
+
 ## 1.0.4 - 2026-11-29
 
 - **Адреса.** Уточнены координаты 217 адресов Пушкинского района в 221 записи о закреплении. Точки сверены с исходными зданиями HOITH и OpenStreetMap.

@@ -173,20 +173,30 @@ function mountAddressDocuments(slot, info) {
     }
   }
   if (documents.length > 1) {
-    const versions = document.createElement('div');
-    versions.className = 'address-document-choices';
-    versions.setAttribute('role', 'group');
-    versions.setAttribute('aria-label', 'Версии документа');
+    const groups = new Map();
     for (const doc of documents) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = doc.compactLabel;
-      button.setAttribute('aria-pressed', 'false');
-      button.addEventListener('click', () => show(doc));
-      choices.push([doc, button]);
-      versions.append(button);
+      if (!groups.has(doc.documentKey)) groups.set(doc.documentKey, []);
+      groups.get(doc.documentKey).push(doc);
     }
-    panel.append(versions);
+    for (const entries of groups.values()) {
+      const title = document.createElement('p');
+      title.className = 'address-document-title';
+      title.textContent = entries[0].documentLabel;
+      const versions = document.createElement('div');
+      versions.className = 'address-document-choices';
+      versions.setAttribute('role', 'group');
+      versions.setAttribute('aria-label', entries[0].documentLabel);
+      for (const doc of entries) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = doc.fragmentLabel;
+        button.setAttribute('aria-pressed', 'false');
+        button.addEventListener('click', () => show(doc));
+        choices.push([doc, button]);
+        versions.append(button);
+      }
+      panel.append(title, versions);
+    }
   } else {
     const title = document.createElement('p');
     title.className = 'address-document-title';
@@ -574,6 +584,11 @@ export function installCompactShell() {
   const revealSelection = () => {
     if (panel.dataset.collapsed === 'true') setCollapsed(false);
   };
+  document.querySelector('.skip-link[href="#addressSearch"]')?.addEventListener('click', event => {
+    event.preventDefault();
+    revealSelection();
+    document.getElementById('addressSearch').focus();
+  });
   function closeSchoolHistory() {
     openSchoolHistory?.controller.abort();
     openSchoolHistory?.viewer.element.remove();
