@@ -22,7 +22,7 @@ class Surface extends EventTarget {
     } else {
       const attr = /^\[(data-[a-z-]+)\]$/.exec(selector)?.[1];
       const cls = selector.startsWith('.') ? selector.slice(1) : null;
-      for (const match of this.innerHTML.matchAll(/<(?:button|div|input|select|p)\b([^>]+)>/g)) {
+      for (const match of this.innerHTML.matchAll(/<(?:button|div|input|select|p|span)\b([^>]+)>/g)) {
         const attributes = match[1];
         if (attr ? !new RegExp(`\\b${attr}(?:=|\\s|$)`).test(attributes)
           : !cls || !new RegExp(`class="[^"]*\\b${cls}\\b`).test(attributes)) continue;
@@ -87,6 +87,25 @@ test('one full physical image under crop/rotation; contexts remain lazy and use 
     assert.equal(f.host.querySelector('.source-crop-button').scrollOptions.block, 'start');
     assert.equal(f.host.querySelector('.source-crop-button').focusOptions.preventScroll, true);
     assert.deepEqual(f.releases, [0]);
+  } finally { f.view.dispose(); }
+});
+
+test('sidebar document exposes the return to its fragment only in full-page mode', async () => {
+  const f = fixture();
+  f.host.closest = () => true;
+  try {
+    const loading = f.view.load();
+    f.complete(0);
+    await loading;
+    const toggle = f.host.querySelector('[data-evidence-view]');
+    assert.equal(toggle.dataset.evidenceView, 'page');
+    toggle.dispatchEvent(new Event('click'));
+    assert.equal(toggle.dataset.evidenceView, 'fragment');
+    assert.equal(toggle.textContent, 'Вернуться к фрагменту');
+    toggle.dispatchEvent(new Event('click'));
+    assert.equal(toggle.dataset.evidenceView, 'page');
+    assert.equal(toggle.textContent, 'Вся страница');
+    assert.equal(f.calls.length, 1);
   } finally { f.view.dispose(); }
 });
 

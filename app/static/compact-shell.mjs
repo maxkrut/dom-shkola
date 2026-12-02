@@ -287,6 +287,7 @@ function schoolHistoryViewer(actions, {signal} = {}) {
         const line = document.createElement('div'); line.className = 'school-history-source-heading';
         const title = document.createElement('strong'); title.textContent = row.title;
         const close = document.createElement('button'); close.type = 'button'; close.className = 'icon-button'; close.textContent = '×'; close.setAttribute('aria-label', 'Скрыть фрагменты');
+        close.dataset.closeHistoryEvidence = '';
         close.addEventListener('click', () => { source.hidden = true; source.replaceChildren(); activeCell?.setAttribute('aria-pressed', 'false'); trigger.focus({preventScroll:true}); });
         line.append(title, close); source.append(line);
         if (documents.length) historyCellDocuments(source, documents);
@@ -630,8 +631,21 @@ export function installCompactShell() {
     if (address) window.schoolCardActions?.openDirectoryAddress(
       address.dataset.addressDocument || address.dataset.directoryAddress, address.hasAttribute('data-address-document')
     );
-    if (event.target.closest('[data-retry-shared-comparison]')) window.schoolCardActions?.retryComparison();
   });
+  function closeTopLayer() {
+    const evidence = card.querySelector('#address-document-evidence:not([hidden]), #school-history-panel:not([hidden]) .school-history-source:not([hidden]), [data-inline-documents]:not([hidden]) .address-information-evidence:not([hidden])');
+    const action = evidence?.querySelector('.source-crop-button[aria-expanded="true"]')
+      || evidence?.querySelector('[data-evidence-view="fragment"]')
+      || evidence?.querySelector('[data-close-history-evidence]')
+      || (evidence?.id && card.querySelector(`button[aria-controls="${CSS.escape(evidence.id)}"][aria-expanded="true"]`))
+      || card.querySelector('[data-school-history-toggle][aria-expanded="true"]')
+      || card.querySelector('[data-scope-compare][open] > summary')
+      || card.querySelector('[data-scope-more][open] > summary');
+    if (!action) return false;
+    action.focus();
+    action.click();
+    return true;
+  }
   function render() {
     frame = null;
     const height = window.visualViewport?.height || window.innerHeight;
@@ -708,13 +722,13 @@ export function installCompactShell() {
     frame = null;
     render();
   }
-  window.schoolCompactShell = { expand: () => setCollapsed(false), revealSelection, flush,
-    openAddressDocument() {
+  window.schoolCompactShell = { expand: () => setCollapsed(false), revealSelection, flush, closeTopLayer,
+    openAddressDocument(focus = true) {
       revealSelection();
       flush();
       const trigger = card.querySelector('[data-open-address-document]');
       if (trigger?.getAttribute('aria-expanded') === 'false') trigger.click();
-      (trigger || card.querySelector('#selectionHeading'))?.focus();
+      if (focus) (trigger || card.querySelector('#selectionHeading'))?.focus();
     } };
   render();
 }

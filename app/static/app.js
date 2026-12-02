@@ -5133,6 +5133,12 @@ async function loadSidebarSchoolHistory(page = 0, {signal, pageSize = 8} = {}) {
 }
 
 
+function schoolOriginBackHtml() {
+  return state.returnAddressId
+    ? `<button class="origin-back" type="button" data-return-address-id="${escapeAttr(state.returnAddressId)}">← Назад к дому: ${escapeHtml(state.returnAddressLabel || "выбранный адрес")}</button>`
+    : '';
+}
+
 function renderSchoolCard(row) {
   const key = schoolKey(row);
   const directory = VIEWER_API && !loadedSchoolDetails.has(key) ? reusableSchoolDirectory(row) : null;
@@ -5174,7 +5180,7 @@ function renderSchoolCard(row) {
       ? 'Адрес здания в данных не указан; на карте показана известная точка школы'
       : 'Адрес школы не указан';
   return `
-    ${state.returnAddressId ? `<button class="origin-back" type="button" data-return-address-id="${escapeAttr(state.returnAddressId)}">← Назад к дому: ${escapeHtml(state.returnAddressLabel || "выбранный адрес")}</button>` : ""}
+    ${schoolOriginBackHtml()}
     ${currentSharedAreaContext() ? `<section class="shared-school-comparison" aria-label="Сравнение школ общей территории"><div><span>Общая территория</span><button type="button" data-shared-area-key="${escapeAttr(currentSharedAreaContext().key)}">Вся область</button></div>${sharedAreaSchoolChoicesHtml(currentSharedAreaContext())}</section>` : ''}
     <div class="school-identity">
       ${/^\d+$/.test(number) ? `<span class="school-number" aria-hidden="true"><span>№</span>${escapeHtml(number)}</span>` : ''}
@@ -5326,7 +5332,7 @@ function renderSchoolSearchState() {
     return '';
   }
   if (!state.schoolSearchResults.length) {
-    return `<div class="search-empty"><strong>Школа не найдена</strong><span>Поиск идёт по всему городу. Попробуйте номер без знака №, часть названия или адрес здания.</span></div>`;
+    return `<div class="search-empty"><strong>Школа не найдена</strong><span>Проверьте выбранный район. Попробуйте номер без знака №, часть названия или адрес здания.</span></div>`;
   }
   return `
     <div class="result-eyebrow">${state.schoolSearchResults.length === 1 ? "Точное или близкое совпадение" : "Результаты поиска"}</div>
@@ -5386,7 +5392,7 @@ function renderSelectionCard() {
   if (notice) {
     const loading = notice.status === 'loading';
     const school = state.schoolByKey.get(notice.key);
-    card.innerHTML = `${areaBack}<div class="selection-notice search-empty"><h2 id="selectionHeading" tabindex="-1">${escapeHtml(compactSchoolTitle(school))}</h2><span>${loading ? 'Загружаем закреплённые дома и документы…' : 'Не удалось загрузить данные школы. Проверьте соединение и повторите попытку.'}</span>${loading ? '' : `<button type="button" class="compact-detail-link" data-retry-school-key="${escapeAttr(notice.key)}">Повторить загрузку</button>`}</div>`;
+    card.innerHTML = `${schoolOriginBackHtml() || areaBack}<div class="selection-notice search-empty"><h2 id="selectionHeading" tabindex="-1">${escapeHtml(compactSchoolTitle(school))}</h2><span>${loading ? 'Загружаем закреплённые дома и документы…' : 'Не удалось загрузить данные школы. Проверьте соединение и повторите попытку.'}</span>${loading ? '' : `<button type="button" class="compact-detail-link" data-retry-school-key="${escapeAttr(notice.key)}">Повторить загрузку</button>`}</div>`;
     card.setAttribute('aria-busy', String(loading));
     return;
   }
@@ -5402,7 +5408,7 @@ function renderSelectionCard() {
   } else {
     card.innerHTML = state.searchMode === "school" ? renderSchoolSearchState() : renderAddressSearchState();
   }
-  if (areaBack && (address || school || garden)) card.insertAdjacentHTML?.('afterbegin', areaBack);
+  if (areaBack && (address || garden || (school && !state.returnAddressId))) card.insertAdjacentHTML?.('afterbegin', areaBack);
   else if (address && returnGardenContext) card.insertAdjacentHTML?.('afterbegin',
     '<button type="button" class="scope-return" data-return-garden>← К адресам СНТ</button>');
   else if (address && returnSchoolContext) card.insertAdjacentHTML?.('afterbegin',
@@ -5477,6 +5483,18 @@ async function focusAreaDetail(selection) {
   if (token === state.selectionRequestToken) document.getElementById('selectionHeading')?.focus({preventScroll: true});
 }
 
+async function retrySelection(load) {
+  // Keep a stable focus target while the loading and result cards replace the button.
+  const summary = document.getElementById('selectionSummary');
+  summary.focus({preventScroll: true});
+  const loading = load();
+  const token = state.selectionRequestToken;
+  await loading;
+  if (token === state.selectionRequestToken && document.activeElement === summary) {
+    document.getElementById('selectionHeading')?.focus();
+  }
+}
+
 async function returnToArea() {
   const saved = returnAreaContext;
   returnAreaContext = saved.parent;
@@ -5488,7 +5506,7 @@ async function returnToArea() {
     sharedComparisonCache = saved.cache;
     comparisonSchoolKey = saved.column;
     state.comparisonSchoolKey = comparisonSchoolKey;
-    showSubmittedSearchState('school', context.schoolKeys.map(key => state.schoolByKey.get(key)).filter(Boolean), context);
+    showSubmittedSearchState('school', context.schoolKeys.map(key => state.schoolByKey.get(key)).filter(Boolean), {sharedArea: context});
     selection = loadSharedComparison();
   }
   const token = state.selectionRequestToken;
@@ -5634,11 +5652,11 @@ function syncUnifiedQuery() {
   return kind;
 }
 
-function submitUnifiedSearch() {
+function submitUnifiedSearch(options) {
   returnAreaContext=null; returnSchoolContext='';
   if (!document.getElementById('addressSearch').value.trim()) return clearFilters();
   cancelPendingSuggestions();
-  return syncUnifiedQuery() === 'school' ? submitSchoolSearch() : submitAddressSearch();
+  return syncUnifiedQuery() === 'school' ? submitSchoolSearch(options) : submitAddressSearch(options);
 }
 
 function focusSchoolAddressById(addressId) {
@@ -5721,7 +5739,7 @@ async function restoreSessionView() {
   }
 }
 
-async function selectAddressById(addressId, focus = true, {directoryRow, openDocument = false} = {}) {
+async function selectAddressById(addressId, focus = true, {directoryRow, openDocument = false, focusHeading = true} = {}) {
   let row = state.addressById.get(addressId) || directoryRow || sharedComparisonModel()?.addressById.get(addressId)
     || [...(schoolAddressDirectory()?.addresses.values() || [])].find(item=>item.address_id===addressId);
   if (!row) return;
@@ -5805,9 +5823,9 @@ async function selectAddressById(addressId, focus = true, {directoryRow, openDoc
   if (focus) {
     if (hasMapCoordinates(row)) centerHouse(row);
     else focusAddress(row);
-    if (!openDocument) window.requestAnimationFrame(() => document.getElementById("selectionHeading")?.focus());
+    if (!openDocument && focusHeading) window.requestAnimationFrame(() => document.getElementById("selectionHeading")?.focus());
   }
-  if (openDocument) window.schoolCompactShell?.openAddressDocument();
+  if (openDocument) window.schoolCompactShell?.openAddressDocument(focusHeading);
   announce(`${addressTitle(row)}: ${currentAssignments.length} ${ruPlural(currentAssignments.length, "школа", "школы", "школ")}`);
 }
 
@@ -6017,7 +6035,7 @@ function selectMapArea(context) {
   const schools = context.schoolKeys.map(key => state.schoolByKey.get(key)).filter(Boolean);
   if (!schools.length) return false;
   resetMapSelectionNavigation();
-  showSubmittedSearchState('school', schools, context);
+  showSubmittedSearchState('school', schools, {sharedArea: context});
   void revealMapSelection(loadSharedComparison(), context.clickPoint);
   announce(`${context.kind === 'building_surface' ? 'Выбран дом' : 'Выбран участок'}. ${schools.map(compactSchoolTitle).join(', ')}.`);
   return true;
@@ -6061,10 +6079,10 @@ function resetMapSelectionNavigation() {
   state.hoverSharedSchoolKeys = new Set();
 }
 
-function showSubmittedSearchState(mode, rows, sharedArea = null) {
+function showSubmittedSearchState(mode, rows, {sharedArea = null, focusResults = true} = {}) {
   cancelDetailRequest();
-  state.selectionRequestToken += 1;
-  state.sharedAreaSelection = sharedArea ? { ...sharedArea, token: state.selectionRequestToken } : null;
+  const token = ++state.selectionRequestToken;
+  state.sharedAreaSelection = sharedArea ? { ...sharedArea, token } : null;
   state.searchMode = mode;
   state.searchSubmitted = true;
   state.selectedAddressId = "";
@@ -6084,7 +6102,9 @@ function showSubmittedSearchState(mode, rows, sharedArea = null) {
   renderSelectionHighlights();
   renderSelectionCard();
   updateStats(0, 0);
-  window.requestAnimationFrame(() => document.getElementById("selectionHeading")?.focus({preventScroll: true}));
+  if (focusResults) window.requestAnimationFrame(() => {
+    if (token === state.selectionRequestToken) document.getElementById("selectionHeading")?.focus({preventScroll: true});
+  });
 }
 
 async function selectGardenById(territoryId, focus = true) {
@@ -6159,7 +6179,7 @@ async function selectGardenById(territoryId, focus = true) {
   }
 }
 
-function showGardenSearchResults(features) {
+function showGardenSearchResults(features, {focusResults = true} = {}) {
   cancelDetailRequest();
   state.selectionRequestToken += 1;
   state.searchMode = "address";
@@ -6172,7 +6192,7 @@ function showGardenSearchResults(features) {
   state.gardenSearchResults = features;
   applySearchModeUI();
   render();
-  window.requestAnimationFrame(() => document.getElementById("selectionHeading")?.focus());
+  if (focusResults) window.requestAnimationFrame(() => document.getElementById("selectionHeading")?.focus());
 }
 
 function searchFailureText(error, suggestions = false) {
@@ -6180,31 +6200,33 @@ function searchFailureText(error, suggestions = false) {
   return suggestions ? "Подсказки временно недоступны. Повторите запрос." : "Поиск временно недоступен. Повторите запрос.";
 }
 
-async function submitAddressSearch() {
+async function submitAddressSearch({refine = false} = {}) {
   returnAreaContext=null; returnSchoolContext='';
   cancelDetailRequest();
   cancelPendingSuggestions();
   const input = document.getElementById("addressSearch");
   const value = input.value.trim();
   const token = ++state.selectionRequestToken;
+  const options = {focusResults: !refine};
   const listedGarden = state.gardenOptionByLabel.get(value);
   const gardens = gardenSearchCandidates(value, 8);
   const exactGardens = gardens.filter(garden => gardenNameKey(garden.properties.name) === gardenNameKey(value));
-  if (listedGarden || exactGardens.length === 1) {
+  if (!refine && (listedGarden || exactGardens.length === 1)) {
     selectGardenById((listedGarden || exactGardens[0]).properties.territory_id, true);
     return;
   }
-  if (exactGardens.length > 1) {
-    showGardenSearchResults(exactGardens);
+  if (exactGardens.length) {
+    showGardenSearchResults(exactGardens, options);
     announce(`Найдено территорий: ${exactGardens.length}`);
     return;
   }
+  if (refine && !queryHouseToken(value) && !gardens.length) return;
   try {
     await loadAddressSearch(value, token);
   } catch (error) {
     if (error.name !== "AbortError" && token === state.selectionRequestToken) {
       const message = searchFailureText(error);
-      showSubmittedSearchState('address', []);
+      showSubmittedSearchState('address', [], options);
       document.getElementById('selectionCard').innerHTML = `<div class="search-empty"><strong>${escapeHtml(message)}</strong><span>Предыдущий результат сброшен. Попробуйте ещё раз.</span></div>`;
       document.getElementById("stats").textContent = message;
       announce(message);
@@ -6215,17 +6237,17 @@ async function submitAddressSearch() {
   const candidates = searchAddressCandidates(value, 8);
   const severalDistricts = new Set(candidates.map(row => row.district)).size > 1;
   const listed = state.addressOptionByLabel.get(value);
-  const exact = severalDistricts ? null : listed || findAddressByFreeText(value);
+  const exact = refine || severalDistricts ? null : listed || findAddressByFreeText(value);
   if (exact) {
     selectAddressById(exact.address_id, true);
     return;
   }
   if (gardens.length) {
-    showGardenSearchResults(gardens);
+    showGardenSearchResults(gardens, options);
     announce(`Найдено территорий: ${gardens.length}`);
     return;
   }
-  showSubmittedSearchState("address", candidates);
+  showSubmittedSearchState("address", candidates, options);
   announce(candidates.length ? `Найдено ${candidates.length} похожих адресов; выберите нужный` : "Адрес не найден");
 }
 
@@ -6279,17 +6301,17 @@ function searchSuggestionWarning(item, district = selectedDistrict()) {
   return district && target && target !== district ? `Сбросит фильтр «${district}»` : '';
 }
 
-function submitSchoolSearch() {
+function submitSchoolSearch({refine = false} = {}) {
   returnAreaContext=null; returnSchoolContext='';
   const input = document.getElementById("schoolSearch");
   const value = input.value.trim();
   const listed = state.schoolOptionByLabel.get(value);
-  if (listed) {
+  if (listed && !refine) {
     selectSchoolByKey(schoolKey(listed), true);
     return;
   }
-  const candidates = searchSchoolCandidates(value, searchResultLimit, true);
-  showSubmittedSearchState("school", candidates);
+  const candidates = searchSchoolCandidates(value, searchResultLimit, !refine);
+  showSubmittedSearchState("school", candidates, {focusResults: !refine});
   announce(candidates.length ? `Найдено школ: ${candidates.length}` : "Школа не найдена");
 }
 
@@ -6318,7 +6340,6 @@ function wireControls() {
     focusSchoolAddress: focusSchoolAddressById };
   window.schoolCardActions.schoolHistory = loadSidebarSchoolHistory;
   window.schoolCardActions.comparison = sharedComparisonModel;
-  window.schoolCardActions.retryComparison = () => loadSharedComparison(true);
   window.schoolCardActions.selectGarden = id => selectGardenById(id, !rememberAreaReturn());
   window.schoolCardActions.openDirectoryAddress = (key, openDocument = false) => {
     const row = sharedComparisonModel()?.addresses.get(key) || schoolAddressDirectory()?.addresses.get(key) || gardenExceptionRow(key);
@@ -6331,13 +6352,22 @@ function wireControls() {
   const selectionCard = document.getElementById("selectionCard");
   const dismissSelection = () => {
     clearMapSelection();
-    document.getElementById('map')?.focus({preventScroll: true});
+    const mapView = document.getElementById('mapView') || document.getElementById('map');
+    mapView?.focus({preventScroll: true});
   };
   const closeSelection = document.getElementById('selectionClose');
   if (closeSelection) {
     closeSelection.hidden = false;
     closeSelection.addEventListener('click', dismissSelection);
   }
+  document.getElementById('selectionSummary').parentElement.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    if (event.repeat || window.schoolCompactShell?.closeTopLayer()) return;
+    const back = selectionCard.querySelector('[data-return-address-id], [data-return-area], [data-return-school], [data-return-garden]');
+    if (back) back.click();
+    else dismissSelection();
+  });
   const addressInput = document.getElementById("addressSearch");
   const schoolInput = document.getElementById("schoolSearch");
   let suggestionTimer = null;
@@ -6538,6 +6568,10 @@ function wireControls() {
   }, true);
   selectionCard.addEventListener("click", (event) => {
     if (event.target.closest("a")) return;
+    if (event.target.closest('[data-retry-shared-comparison]')) {
+      void retrySelection(() => loadSharedComparison(true));
+      return;
+    }
     if (event.target.closest('[data-retry-school-campuses]')) {
       if (!VIEWER_API && state.schoolCampusLoadStatus === 'error') {
         void loadSchoolCampuses();
@@ -6601,13 +6635,14 @@ function wireControls() {
     }
     const retrySchool = event.target.closest('[data-retry-school-key]');
     if (retrySchool) {
-      selectSchoolByKey(retrySchool.dataset.retrySchoolKey, false, currentSchoolDetailNotice()?.origin);
+      const notice = currentSchoolDetailNotice();
+      void retrySelection(() => selectSchoolByKey(retrySchool.dataset.retrySchoolKey, false, notice?.origin));
       return;
     }
     if (event.target.closest('[data-retry-address]')) {
       const notice = currentAddressDetailNotice();
-      if (notice?.status === 'error') selectAddressById(notice.addressId, notice.focus,
-        {directoryRow:notice.directoryRow || notice.row, openDocument:notice.openDocument});
+      if (notice?.status === 'error') void retrySelection(() => selectAddressById(notice.addressId, notice.focus,
+        {directoryRow: notice.directoryRow || notice.row, openDocument: notice.openDocument, focusHeading: false}));
       return;
     }
     const addressFilter = event.target.closest('[data-school-address-filter]');
@@ -6697,11 +6732,6 @@ function wireControls() {
   });
 
   selectionCard.addEventListener("keydown", (event) => {
-    if (event.key === 'Escape' && !event.defaultPrevented) {
-      event.preventDefault();
-      dismissSelection();
-      return;
-    }
     const tab = event.target.closest(".card-tabs [data-card-tab]");
     if (tab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
       event.preventDefault();
@@ -6738,17 +6768,15 @@ function wireControls() {
   });
 
   document.getElementById("districtFilter").addEventListener("change", async () => {
-    returnAreaContext=null; returnSchoolContext=''; comparisonSchoolKey=''; state.comparisonSchoolKey='';
+    resetMapSelectionNavigation();
     clearDistrictSearchNotice();
-    cancelPendingSuggestions();
     cancelDetailRequest();
     const token = ++districtChangeToken;
     const interactionToken = ++state.selectionRequestToken;
     const loadStartedAt = Date.now();
     const district = selectedDistrict();
-    document.getElementById('addressSearch').value = '';
-    document.getElementById('schoolSearch').value = '';
-    state.searchMode = 'address';
+    const unified = unifiedSearchEnabled();
+    if (unified) state.searchMode = 'address';
     state.selectedGardenId = '';
     state.sharedAreaSelection = null;
     state.gardenSearchResults = [];
@@ -6789,7 +6817,13 @@ function wireControls() {
     document.documentElement.dataset.lastDistrictLoadMs = String(Date.now() - loadStartedAt);
     if (!interactionAdvanced) focusDistrict(district);
     if (controlChecked("toggleAreas")) loadSchoolSections(district);
-    if (!interactionAdvanced) announce(`Выбран ${district ? `${district} район` : "весь Санкт-Петербург"}`);
+    if (!interactionAdvanced) {
+      announce(`Выбран ${district ? `${district} район` : "весь Санкт-Петербург"}`);
+      const schoolOnly = !unified && state.searchMode === 'school';
+      const input = schoolOnly ? schoolInput : addressInput;
+      const submit = unified ? submitUnifiedSearch : schoolOnly ? submitSchoolSearch : submitAddressSearch;
+      if (input.value.trim()) void submit({refine: true});
+    }
   });
 
   document.getElementById("districtColorLegend")?.addEventListener("click", (event) => {
@@ -6802,6 +6836,7 @@ function wireControls() {
   });
   document.getElementById("clearDistrictFilter").addEventListener("click", () => {
     const control = document.getElementById("districtFilter");
+    control.focus({preventScroll: true});
     control.value = "";
     control.dispatchEvent(new Event("change"));
   });

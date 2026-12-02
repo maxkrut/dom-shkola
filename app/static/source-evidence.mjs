@@ -68,7 +68,8 @@ export function bindSourcePageAction(host, label, openPage, renderPage) {
     setFragment(fullPage ? renderPage() : fragment, fullPage ? 'страница документа' : label);
     caption.textContent = fullPage ? 'Страница документа' : fragmentCaption;
     action.textContent = fullPage ? 'Вернуться к фрагменту' : 'Вся страница';
-    if (action === document.activeElement) action.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    action.dataset.evidenceView = fullPage ? 'fragment' : 'page';
+    if (action === action.ownerDocument?.activeElement) action.scrollIntoView({block: 'nearest', inline: 'nearest'});
   });
 }
 

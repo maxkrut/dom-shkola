@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.6 - 2026-12-02
+
+- **Поиск.** Смена района сохраняет введённый запрос и уточняет варианты. Пользователь сам выбирает нужный дом или школу.
+- **Переходы.** `Escape` последовательно закрывает вложенный просмотр, затем возвращает к предыдущей карточке. Из школы, открытой из карточки дома, показывается один возврат к этому дому.
+- **Клавиатура.** После закрытия карточки фокус приходит к карте. После повтора загрузки адресов участка, дома или школы фокус переходит к результату, если пользователь продолжает работать в этой карточке.
+
+<details>
+<summary>English</summary>
+
+- **Search.** Changing districts keeps the query and refines the results. The user chooses the intended address or school.
+- **Navigation.** Escape steps out of nested views and returns to the previous card. A school opened from a house card shows one return link to that house.
+- **Keyboard.** Closing a card returns focus to the map. Retrying an area, address or school load takes focus to the result when the user has stayed in that card.
+
+</details>
+
 ## 1.0.5 - 2026-12-02
 
 - **Поиск.** Подсказки для конкретного дома сгруппированы по районам. Варианты из разных районов требуют явного выбора адреса. В пустом результате появился пример запроса.
