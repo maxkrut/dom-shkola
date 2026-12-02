@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOriginalSourceIndex } from '../app/static/original-source-links.mjs';
-import { buildLabel, documentSetsHtml } from '../app/static/delivery-info.mjs';
+import { buildLabel, documentSetsHtml, installDeliveryInfo } from '../app/static/delivery-info.mjs';
 const row = { source_raw_file:'raw/district/test.pdf', sha256:'a'.repeat(64), document_url:'https://www.gov.spb.ru/original.pdf', page_url:'', status:'document_registered', availability:'not_rechecked' };
 const manifest = documents => ({schema:1,kind:'external_original_sources',documents});
 test('external originals bind both raw identity and SHA; missing/mismatched documents never gain a local link',()=>{
@@ -36,13 +36,26 @@ test('build label uses actual fixed build timestamp in Moscow, not viewing time'
  assert.equal(buildLabel(info),'Сборка abcdef012345 · 27.10.2026');
  assert.throws(()=>buildLabel({...info,built_at:'today'}));
 });
-test('all district acts remain visible and absent source verification is explicit',()=>{
+test('all district acts remain visible in one list without build metadata',async t=>{
  const districts=Array.from({length:18},(_,i)=>({district:`Район ${i}`,source_set_checked_at:null,documents:[{act_date:'2026-02-12',act_number:'485-р',sources:[{source_raw_file:row.source_raw_file,sha256:row.sha256}]}]}));
  districts[0].documents.push({...districts[0].documents[0],act_date:'2026-03-05',act_number:'500-р'});
- const html=documentSetsHtml({schema:1,kind:'accepted_district_document_sets',districts},createOriginalSourceIndex(manifest([row])));
+ const data={schema:1,kind:'accepted_district_document_sets',districts};
+ const originalDocument=createOriginalSourceIndex(manifest([row]));
+ const html=documentSetsHtml(data,originalDocument);
  assert.equal((html.match(/scope="rowgroup"/g)||[]).length,18);assert.equal((html.match(/<tr>/g)||[]).length,19);
  assert.equal((html.match(/<tbody>/g)||[]).length,18);
  assert.match(html,/<tbody><tr><th scope="rowgroup" rowspan="2">Район 0<\/th>.*?<tr>.*?<\/tbody><tbody><tr><th scope="rowgroup" rowspan="1">Район 1<\/th>/);
  assert.match(html,/rowspan="2"/);assert.match(html,/12\.02\.2026/);assert.match(html,/05\.03\.2026/);assert.match(html,/>не указана<\/td>/);
  assert.throws(()=>documentSetsHtml({schema:1,kind:'accepted_district_document_sets',districts:districts.slice(1)},()=>null));
+ const elements={licenseDocumentSources:{innerHTML:''},buildVersion:{hidden:true}};
+ const previousDocument=globalThis.document;
+ globalThis.document={getElementById:id=>elements[id]};
+ t.after(()=>{
+   if(previousDocument === undefined) delete globalThis.document;
+   else globalThis.document=previousDocument;
+ });
+ await installDeliveryInfo({bootstrap:async()=>({current_document_sets:data}),originalDocument});
+ assert.equal((elements.licenseDocumentSources.innerHTML.match(/<table/g)||[]).length,1);
+ assert.ok(elements.licenseDocumentSources.innerHTML.includes(html));
+ assert.equal(elements.buildVersion.hidden,true);
 });

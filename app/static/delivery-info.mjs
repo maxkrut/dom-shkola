@@ -32,26 +32,24 @@ export function buildLabel(info) {
 
 export async function installDeliveryInfo(api) {
   const version = document.getElementById('buildVersion');
-  const content = document.getElementById('dataFreshnessContent');
+  const content = document.getElementById('licenseDocumentSources');
   if (!version || !content) return;
+  const data = await api.bootstrap().catch(() => null);
   try {
-    const data = await api.bootstrap();
-    if (!data.current_document_sets || !data.build_info) return;
-    const groups = documentSetsHtml(data.current_document_sets, (...args) => api.originalDocument(...args));
-    const sources = document.getElementById('licenseDocumentSources');
-    if (sources) sources.innerHTML = data.current_document_sets.districts.map(district => {
-      const documents = district.documents.map(doc => {
-        const links = [...new Map(doc.sources.map(source => api.originalDocument(source.source_raw_file, source.sha256)).filter(link => link?.url).map(link => [link.url, link])).values()];
-        const title = `№${escape(doc.act_number)} · ${dateText(doc.act_date)}`;
-        return links.length ? links.map(link => `<a href="${escape(link.url)}" target="_blank" rel="noopener noreferrer">${title} ↗</a>`).join(' · ') : `${title} (официальная ссылка не подтверждена)`;
-      });
-      return `<div class="license-district"><span>${escape(district.district)}</span><div>${documents.join('<br>')}</div></div>`;
-    }).join('');
-    version.textContent = buildLabel(data.build_info); version.title = `Дата сборки (UTC): ${data.build_info.built_at}`; version.hidden = false;
-    content.innerHTML = `<h3>Актуальность данных</h3><p class="freshness-intro">Дата акта указана под его номером. «Проверено» означает дату сверки набора источников.</p><div class="freshness-table-scroll" role="region" aria-label="Документы по районам" tabindex="0"><table class="freshness-table"><thead><tr><th scope="col">Район</th><th scope="col">Документ и дата</th><th scope="col">Проверено</th></tr></thead>${groups}</table></div>`;
-  } catch { version.textContent = 'Сведения о сборке недоступны'; version.hidden = false;
-    content.textContent = 'Сведения об актуальности не загрузились. Обновите страницу.';
-    const sources = document.getElementById('licenseDocumentSources');
-    if (sources) sources.textContent = 'Список официальных источников не загрузился. Обновите страницу.';
+    const groups = documentSetsHtml(data?.current_document_sets, (...args) => api.originalDocument(...args));
+    content.innerHTML = `<p class="freshness-intro">Дата акта указана под его номером. «Проверено» означает дату сверки источников района.</p>
+      <div class="freshness-table-scroll" role="region" aria-label="Документы по районам" tabindex="0">
+        <table class="freshness-table"><thead><tr><th scope="col">Район</th><th scope="col">Документ и дата</th><th scope="col">Проверено</th></tr></thead>${groups}</table>
+      </div>`;
+  } catch {
+    content.textContent = 'Не удалось загрузить список документов. Обновите страницу.';
   }
+  if (!data?.build_info) return;
+  try {
+    version.textContent = buildLabel(data.build_info);
+    version.title = `Дата сборки в UTC — ${data.build_info.built_at}`;
+  } catch {
+    version.textContent = 'Сведения о сборке недоступны';
+  }
+  version.hidden = false;
 }

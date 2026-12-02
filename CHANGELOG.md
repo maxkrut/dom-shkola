@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.8 - 2026-12-02
+
+- **Источники.** Официальные PDF/XLSX, даты актов и сверки, сведения о сборке и лицензии собраны в разделе «Источники и лицензии». У каждого района один список документов.
+
+<details>
+<summary>English</summary>
+
+- **Sources.** Official PDF/XLSX files, document dates, source verification dates, build information and licences are together in Sources and licences. Each district has a single document list.
+
+</details>
+
 ## 1.0.7 - 2026-12-02
 
 - **Карточка школы.** Списки домов на улицах по умолчанию свёрнуты и открываются при выборе улицы.
