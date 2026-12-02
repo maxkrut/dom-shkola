@@ -515,7 +515,8 @@ export function installCompactShell() {
       title.setAttribute('aria-controls', '');
       const rows = document.createElement('div'); rows.className = 'street-houses';
       // SNT rows are a single territory action, not a long house list — keep them visible.
-      const collapseByDefault = street.kind !== 'garden' && (model.streets.length > 8 || total > 6);
+      const collapseByDefault = street.kind !== 'garden'
+        && (!showSchools || model.streets.length > 8 || total > 6);
       if (collapseByDefault) {
         rows.hidden = true;
         title.setAttribute('aria-expanded', 'false');

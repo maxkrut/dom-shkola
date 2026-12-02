@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.7 - 2026-12-02
+
+- **Карточка школы.** Списки домов на улицах по умолчанию свёрнуты и открываются при выборе улицы.
+- **Источники.** В разделе «О проекте» обе даты видны на узком экране. Документы сгруппированы по районам для вспомогательных технологий.
+- **Загрузка.** Блоки больших школьных списков загружаются параллельно с ограничением одновременных запросов.
+
+<details>
+<summary>English</summary>
+
+- **School card.** Street groups start collapsed and expand when selected.
+- **Sources.** Both dates fit on small screens in About. District documents have their own row groups for assistive technology.
+- **Loading.** Large school lists load in parallel batches with a request limit.
+
+</details>
+
 ## 1.0.6 - 2026-12-02
 
 - **Поиск.** Смена района сохраняет введённый запрос и уточняет варианты. Пользователь сам выбирает нужный дом или школу.

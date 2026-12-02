@@ -77,7 +77,7 @@ function releaseSearchIdle() {
 }
 
 async function staticDetails(value) {
-  if (!staticDetailsPromise) staticDetailsPromise = import('./register-details.mjs?v=20261108-state-fixes').then(({ StaticRegisterDetails }) => {
+  if (!staticDetailsPromise) staticDetailsPromise = import('./register-details.mjs?v=20261202-viewer-review').then(({ StaticRegisterDetails }) => {
     staticDetailsClient = new StaticRegisterDetails({ root: dataRoot(), descriptor: value.register_data, districts: value.districts });
     return staticDetailsClient;
   })

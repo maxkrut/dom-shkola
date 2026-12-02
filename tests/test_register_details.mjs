@@ -23,8 +23,7 @@ function packet(damage = '') {
     const bytes = Buffer.from(JSON.stringify(value)), hash = sha(bytes), ref = { path: `objects/${hash}.json`, sha256: hash, bytes: bytes.length };
     files.set('register/' + ref.path, bytes); return ref;
   };
-  const block = (key, ids, rows) => {
-    const order = ids.map((_, i) => i);
+  const block = (key, ids, rows, order = ids.map((_, i) => i)) => {
     if (damage === 'missing-row' && key === key1) { ids = ids.slice(0, 1); rows = rows.slice(0, 1); }
     if (damage === 'duplicate-order' && key === key1) order[1] = 0;
     if (damage === 'foreign-school' && key === key1) rows = rows.map(row => ({ ...row, school_number: '99' }));
@@ -33,8 +32,11 @@ function packet(damage = '') {
     const ref = put({ schema: 1, kind: 'school_register_assignment_block', school_key: key, row_ids: ids, school_order: order.slice(0, rows.length), table });
     blocks.push(ref); return ref;
   };
+  const schoolBlocks = damage === 'split-school'
+    ? { 1: block(key1, [uid(1)], [a], [0]), 2: block(key1, [uid(2)], [history], [1]) }
+    : { '': block(key1, [uid(1), uid(2)], [a, history]) };
   const school1 = put({ schema: 1, kind: 'school_register_school', reference_base: 'root_manifest', district: 'Тестовый', school_key: key1, rows: 2,
-    blocks: { '': block(key1, [uid(1), uid(2)], [a, history]) } });
+    blocks: schoolBlocks });
   const school2 = put({ schema: 1, kind: 'school_register_school', reference_base: 'root_manifest', district: 'Тестовый', school_key: key2, rows: 2,
     blocks: { '': block(key2, [uid(3), uid(4)], [b, rule]) } });
   const empty = put({ schema: 1, kind: 'school_register_school', reference_base: 'root_manifest', district: 'Тестовый', school_key: emptyKey, rows: 0,
@@ -88,6 +90,22 @@ test('address history batches preserve every school and source, share blocks, an
   await assert.rejects(client.addresses('Тестовый', Array.from({length:21}, (_, i) => String(i))), /список/);
   await assert.rejects(client.addresses('Тестовый', ['дом1', 'unknown']), /отсутствует|не найден/);
   await assert.rejects(new StaticRegisterDetails(packet('wrong-address').options).addresses('Тестовый', ['дом1', 'rule']), /ссылк|другого адреса/);
+});
+
+test('school reads independent blocks concurrently and preserves row order', async () => {
+  const p = packet('split-school');
+  const schoolBlocks = p.blocks.slice(0, 2);
+  let active = 0, peak = 0;
+  const client = new StaticRegisterDetails({ ...p.options, fetch: async (url, options) => {
+    if (!schoolBlocks.some(block => new URL(url).pathname.endsWith(block.path))) return p.options.fetch(url, options);
+    peak = Math.max(peak, ++active);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return await p.options.fetch(url, options);
+    } finally { active--; }
+  } });
+  assert.deepEqual(await client.school(key1), [a, history]);
+  assert.equal(peak, 2);
 });
 
 test('rehashed missing, duplicated and foreign rows fail instead of returning a partial successful response', async () => {

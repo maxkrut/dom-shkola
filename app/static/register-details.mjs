@@ -196,7 +196,14 @@ export class StaticRegisterDetails {
     const query = await this.context(signal), school = await this.schoolManifest(key, query), values = [];
     valid(school.value.rows <= this.maxResponseRows && school.value.rows * school.district.fields.length <= this.maxResponseCells,
       'Подробности превышают допустимый объём памяти');
-    for (const [prefix, record] of Object.entries(school.value.blocks)) values.push(...await this.block(key, school, prefix, record, query));
+    const blocks = Object.entries(school.value.blocks);
+    const batchSize = this.reader.maxConcurrent;
+    for (let offset = 0; offset < blocks.length; offset += batchSize) {
+      const batch = blocks.slice(offset, offset + batchSize);
+      const rows = await Promise.all(batch.map(([prefix, record]) =>
+        this.block(key, school, prefix, record, query)));
+      for (const block of rows) values.push(...block);
+    }
     values.sort((a, b) => a.order - b.order);
     valid(values.length === school.value.rows && new Set(values.map(value => value.id)).size === values.length
       && values.every((value, index) => value.order === index), 'Школьные подробности потеряли строки или порядок');

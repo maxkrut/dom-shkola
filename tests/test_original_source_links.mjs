@@ -41,6 +41,8 @@ test('all district acts remain visible and absent source verification is explici
  districts[0].documents.push({...districts[0].documents[0],act_date:'2026-03-05',act_number:'500-р'});
  const html=documentSetsHtml({schema:1,kind:'accepted_district_document_sets',districts},createOriginalSourceIndex(manifest([row])));
  assert.equal((html.match(/scope="rowgroup"/g)||[]).length,18);assert.equal((html.match(/<tr>/g)||[]).length,19);
+ assert.equal((html.match(/<tbody>/g)||[]).length,18);
+ assert.match(html,/<tbody><tr><th scope="rowgroup" rowspan="2">Район 0<\/th>.*?<tr>.*?<\/tbody><tbody><tr><th scope="rowgroup" rowspan="1">Район 1<\/th>/);
  assert.match(html,/rowspan="2"/);assert.match(html,/12\.02\.2026/);assert.match(html,/05\.03\.2026/);assert.match(html,/>не указана<\/td>/);
  assert.throws(()=>documentSetsHtml({schema:1,kind:'accepted_district_document_sets',districts:districts.slice(1)},()=>null));
 });
